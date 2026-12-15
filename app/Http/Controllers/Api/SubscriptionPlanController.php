@@ -4,6 +4,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\Subscription\SubscriptionGate;
 use App\Services\Subscription\SubscriptionService;
 use App\Services\Subscription\Plans\PlanFactory;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ class SubscriptionPlanController extends Controller
                 'data' => $status
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error('❌ Error en SubscriptionPlanController@status: ' . $e->getMessage(), [
                 'trace' => $e->getTraceAsString()
             ]);
@@ -104,7 +105,7 @@ class SubscriptionPlanController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $gateService->getAccessState()
+            'data' => $gateService->getAllPermissions()
         ]);
     }
 }

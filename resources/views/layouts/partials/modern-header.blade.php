@@ -11,7 +11,12 @@
     $previousPlanValue = null;
 
     // Consultar tareas (Jobs) en segundo plano para notificar visualmente
-    $pendingJobs = \DB::table('jobs')->count();
+    $pendingJobs = 0;
+    try {
+        $pendingJobs = \DB::table('jobs')->count();
+    } catch (\Throwable $e) {
+        $pendingJobs = 0;
+    }
     $headerScheduleAlerts = ['items' => [], 'total_actionable' => 0, 'counts' => ['overdue' => 0, 'in_tolerance' => 0, 'in_window' => 0]];
     $headerMeasurementErrors = ['negative_consumption' => 0, 'inconsistent_date' => 0, 'first_measurement' => 0, 'valid' => 0];
 
@@ -19,13 +24,13 @@
         try {
             $activeWorkspaceId = session('active_workspace', $user->id);
             $headerScheduleAlerts = app(\App\Services\MeasurementScheduleService::class)->getActiveAlerts($user, $activeWorkspaceId);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             // Ignorar silenciosamente errores en el header
         }
 
         try {
             $headerMeasurementErrors = app(\App\Services\MeasurementService::class)->calculateErrorStats($user);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             // Ignorar silenciosamente errores en el header
         }
 
@@ -41,20 +46,20 @@
             $sub = $subscriptionInfo['subscription'];
 
             // Si no tiene suscripción activa pero tiene una expirada en su base de datos
-            if (!$hasActive && $previousPlanValue && in_array($previousPlanValue, ['basico', 'premium'])) {
+            if (!$hasActive && $previousPlanValue && in_array($previousPlanValue, ['basico', 'premium', 'enterprise'])) {
                 $showDowngradeAlert = true;
-                $previousPlan = $previousPlanValue === 'premium' ? 'Premium' : 'Básico';
+                $previousPlan = in_array($previousPlanValue, ['premium', 'enterprise']) ? 'Premium' : 'Básico';
                 $downgradeMessage = "⚠️ Tu suscripción {$previousPlan} ha expirado o fue cancelada. Has perdido acceso a funcionalidades premium.";
             }
 
             // Si la suscripción está expirada
             if ($sub && $sub['status'] === 'expired') {
                 $showDowngradeAlert = true;
-                $previousPlan = $sub['plan'] === 'premium' ? 'Premium' : 'Básico';
+                $previousPlan = in_array($sub['plan'], ['premium', 'enterprise']) ? 'Premium' : 'Básico';
                 $downgradeMessage = "⚠️ Tu suscripción {$previousPlan} ha expirado. Renueva para recuperar tus beneficios.";
             }
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $showDowngradeAlert = false;
         }
     }

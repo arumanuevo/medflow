@@ -94,16 +94,16 @@ class MeasurementService
                 $query->whereIn('sensor_groups.user_id', $allowedOwnerIds);
             }
 
-            $measurements = $query->select(
-                    'measurements.id',
-                    'measurements.sensor_id',
-                    'measurements.measured_at',
-                    'measurements.data'
-                )
-                ->distinct()
+            $rows = $query->selectRaw("
+                    measurements.sensor_id,
+                    measurements.measured_at,
+                    JSON_UNQUOTE(JSON_EXTRACT(measurements.data, '$.valor')) AS valor,
+                    JSON_UNQUOTE(JSON_EXTRACT(measurements.data, '$.is_reset')) AS is_reset
+                ")
                 ->orderBy('measurements.sensor_id')
                 ->orderBy('measurements.measured_at', 'asc')
-                ->get();
+                ->orderBy('measurements.id', 'asc')
+                ->cursor();
 
             $errorStats = [
                 'negative_consumption' => 0,
@@ -112,48 +112,35 @@ class MeasurementService
                 'valid' => 0
             ];
 
-            $bySensor = [];
-            foreach ($measurements as $m) {
-                $bySensor[$m->sensor_id][] = $m;
-            }
+            $prevSensorId = null;
+            $prevTime = null;
+            $prevVal = 0.0;
 
-            foreach ($bySensor as $sensorId => $list) {
-                $count = count($list);
-                for ($i = 0; $i < $count; $i++) {
-                    if ($i === 0) {
-                        $errorStats['first_measurement']++;
-                        continue;
-                    }
+            foreach ($rows as $row) {
+                $currTime = strtotime((string) $row->measured_at);
+                $currVal = (float) ($row->valor ?? 0);
+                $isReset = !empty($row->is_reset) && $row->is_reset !== 'false' && $row->is_reset !== '0' && $row->is_reset !== 'null';
 
-                    $prev = $list[$i - 1];
-                    $curr = $list[$i];
-
-                    $prevTime = strtotime($prev->measured_at);
-                    $currTime = strtotime($curr->measured_at);
-
-                    if ($currTime < $prevTime) {
-                        $errorStats['inconsistent_date']++;
-                        continue;
-                    }
-
-                    $prevData = json_decode($prev->data, true);
-                    $currData = json_decode($curr->data, true);
-
-                    // Si la medición actual está marcada como cambio de medidor / reseteo, no es error
-                    if (!empty($currData['is_reset'])) {
-                        $errorStats['valid']++;
-                        continue;
-                    }
-
-                    $prevVal = (float) ($prevData['valor'] ?? 0);
-                    $currVal = (float) ($currData['valor'] ?? 0);
-
-                    if ($currVal < $prevVal) {
-                        $errorStats['negative_consumption']++;
-                    } else {
-                        $errorStats['valid']++;
-                    }
+                if ($prevSensorId !== $row->sensor_id) {
+                    $errorStats['first_measurement']++;
+                    $prevSensorId = $row->sensor_id;
+                    $prevTime = $currTime;
+                    $prevVal = $currVal;
+                    continue;
                 }
+
+                if ($currTime < $prevTime) {
+                    $errorStats['inconsistent_date']++;
+                } elseif ($isReset) {
+                    $errorStats['valid']++;
+                } elseif ($currVal < $prevVal) {
+                    $errorStats['negative_consumption']++;
+                } else {
+                    $errorStats['valid']++;
+                }
+
+                $prevTime = $currTime;
+                $prevVal = $currVal;
             }
 
             return $errorStats;

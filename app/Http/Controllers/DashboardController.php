@@ -42,7 +42,12 @@ class DashboardController extends Controller
             }
         }
 
-        $workspaceInfo = $this->getWorkspaceInfo($user, $activeWorkspace);
+        $workspaceInfo = $this->getWorkspaceInfo($user, $activeWorkspace) ?? [
+            'type' => 'owner',
+            'name' => 'Mi espacio',
+            'owner_name' => $user->name,
+            'owner_email' => $user->email,
+        ];
 
         $defaultPeriod = UserSetting::get($user->id, 'default_measurement_period', 30);
         $defaultExpiry = UserSetting::get($user->id, 'default_expiry_days', 5);

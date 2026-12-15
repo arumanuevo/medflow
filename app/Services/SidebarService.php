@@ -66,7 +66,14 @@ class SidebarService
      */
     private function getOwnerMenu()
     {
-        $hasPremium = app(\App\Services\Subscription\SubscriptionService::class, ['user' => auth()->user()])->getPlan()->getPlanKey() === 'premium';
+        $hasPremium = false;
+        try {
+            $hasPremium = app(\App\Services\Subscription\SubscriptionService::class, ['user' => auth()->user()])->getPlan()->getPlanKey() === 'premium';
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('SidebarService subscription check error: ' . $e->getMessage());
+            $rawPlan = mb_strtolower(trim((string) (auth()->user()->subscription_plan ?? '')), 'UTF-8');
+            $hasPremium = in_array($rawPlan, ['premium', 'enterprise'], true);
+        }
 
         // ✅ Usar URLs directamente en lugar de route()
         $menu = [

@@ -64,56 +64,10 @@ class User extends Authenticatable
     }
 
     /**
-     * Relación con los roles del usuario (usando Spatie Laravel Permission).
-     * NOTA: HasRoles ya incluye esta relación, pero la dejamos explícita para claridad.
+     * Nota: La relación roles(), hasRole() y hasAllRoles() se heredan directamente
+     * del trait Spatie\Permission\Traits\HasRoles (usando morphToMany con model_type),
+     * lo que evita errores SQL 1364 al ejecutar assignRole() o syncRoles().
      */
-    public function roles(): BelongsToMany
-    {
-        return $this->belongsToMany(
-            \Spatie\Permission\Models\Role::class,
-            'model_has_roles',
-            'model_id',
-            'role_id'
-        );
-    }
-
-    /**
-     * Verificar si el usuario tiene un rol específico.
-     *
-     * @param string|array $roles Rol o array de roles a verificar.
-     * @return bool
-     */
-    public function hasRole($roles): bool
-    {
-        // Si es un array de roles, verificar si tiene alguno de ellos
-        if (is_array($roles)) {
-            foreach ($roles as $role) {
-                if ($this->hasRole($role)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        // Si es un string, verificar si tiene ese rol
-        return $this->roles->contains('name', $roles);
-    }
-
-    /**
-     * Verificar si el usuario tiene todos los roles especificados.
-     *
-     * @param array $roles Array de roles a verificar.
-     * @return bool
-     */
-    public function hasAllRoles(array $roles): bool
-    {
-        foreach ($roles as $role) {
-            if (!$this->hasRole($role)) {
-                return false;
-            }
-        }
-        return true;
-    }
 
     /**
      * Asignar rol según el tipo de suscripción.
@@ -187,12 +141,13 @@ class User extends Authenticatable
     }
 
     /**
-     * Obtener la suscripción activa del usuario
+     * Obtener la suscripción base activa del usuario (excluyendo comprobantes de Packs Extras).
      */
     public function getActiveSubscription(): ?Subscription
     {
         return $this->subscriptions()
             ->where('status', 'active')
+            ->where('plan', 'not like', 'Pack%')
             ->where(function ($q) {
                 $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
             })
@@ -261,7 +216,7 @@ class User extends Authenticatable
         // Si la suscripción expiró
         $lastSubscription = Subscription::where('user_id', $this->id)
             ->where('status', 'expired')
-            ->whereIn('plan', ['basico', 'premium'])
+            ->whereIn('plan', ['basico', 'premium', 'enterprise'])
             ->latest()
             ->first();
 
@@ -279,7 +234,7 @@ class User extends Authenticatable
     {
         $lastSubscription = Subscription::where('user_id', $this->id)
             ->where('status', 'expired')
-            ->whereIn('plan', ['basico', 'premium'])
+            ->whereIn('plan', ['basico', 'premium', 'enterprise'])
             ->latest()
             ->first();
 

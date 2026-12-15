@@ -144,12 +144,7 @@ class SubscriptionPaymentController extends Controller
 
         // Verificar si el usuario ya tiene una suscripción activa del mismo plan (solo si es POST desde la app del usuario)
         if (!$request->isMethod('get')) {
-            $activeSubscription = Subscription::where('user_id', $user->id)
-                ->where('status', 'active')
-                ->where(function ($q) {
-                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
-                })
-                ->first();
+            $activeSubscription = $user->getActiveSubscription();
 
             if ($activeSubscription && ($activeSubscription->plan === $plan || $activeSubscription->plan === 'premium')) {
                 Log::info('⚠️ Usuario ya tiene suscripción activa de este nivel o superior', [
@@ -325,10 +320,11 @@ class SubscriptionPaymentController extends Controller
                 $payment = $client->get($paymentId);
 
                 if ($payment->status === 'approved') {
-                    // Si el usuario estaba haciendo upgrade desde otra suscripción activa, expirar las anteriores
+                    // Si el usuario estaba haciendo upgrade desde otra suscripción base activa, expirar las anteriores (sin tocar Packs Extras)
                     Subscription::where('user_id', $user->id)
                         ->where('id', '!=', $subscription->id)
                         ->where('status', 'active')
+                        ->where('plan', 'not like', 'Pack%')
                         ->update(['status' => 'expired', 'expires_at' => now()]);
 
                     $subscription->markAsPaid($paymentId);
@@ -486,9 +482,10 @@ class SubscriptionPaymentController extends Controller
                     return response()->json(['status' => 'success']);
                 }
 
-                // Expirar cualquier suscripción activa previa antes de activar la nueva
+                // Expirar cualquier suscripción base activa previa antes de activar la nueva (sin tocar Packs Extras)
                 Subscription::where('user_id', $userId)
                     ->where('status', 'active')
+                    ->where('plan', 'not like', 'Pack%')
                     ->update(['status' => 'expired', 'expires_at' => now()]);
 
                 $subscription = Subscription::where('user_id', $userId)
@@ -557,16 +554,11 @@ class SubscriptionPaymentController extends Controller
         try {
             $user = $request->user();
 
-            $subscription = Subscription::where('user_id', $user->id)
-                ->where('status', 'active')
-                ->where(function ($q) {
-                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
-                })
-                ->latest()
-                ->first();
+            $subscription = $user->getActiveSubscription();
 
             $pending = Subscription::where('user_id', $user->id)
                 ->where('status', 'pending')
+                ->where('plan', 'not like', 'Pack%')
                 ->latest()
                 ->first();
 
@@ -1058,6 +1050,7 @@ class SubscriptionPaymentController extends Controller
 
         $subscription = Subscription::where('user_id', $user->id)
             ->where('status', 'active')
+            ->where('plan', 'not like', 'Pack%')
             ->latest()
             ->first();
 

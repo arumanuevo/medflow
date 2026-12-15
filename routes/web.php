@@ -285,13 +285,8 @@ Route::middleware(['auth'])->group(function () {
             $planData['price_ars'] = (float) ($planData['price'] / 100);
         }
 
-        // Verificar si ya tiene suscripción activa del mismo nivel o superior (permitir upgrade de basico -> premium)
-        $activeSubscription = \App\Models\Subscription::where('user_id', $user->id)
-            ->where('status', 'active')
-            ->where(function ($q) {
-                $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
-            })
-            ->first();
+        // Verificar si ya tiene suscripción base activa del mismo nivel o superior (permitir upgrade de basico -> premium)
+        $activeSubscription = $user->getActiveSubscription();
 
         if ($activeSubscription && ($activeSubscription->plan === $plan || $activeSubscription->plan === 'premium')) {
             return redirect('/profile')->with('info', 'Ya tienes una suscripción activa para este plan.');

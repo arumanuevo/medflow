@@ -11,6 +11,7 @@ use Carbon\Carbon;
 
 class MeasurementScheduleService
 {
+    private static array $activeAlertsRequestCache = [];
     /**
      * Obtiene la configuración de programación de un grupo.
      */
@@ -529,7 +530,13 @@ class MeasurementScheduleService
      */
     public function getActiveAlerts(User $user, $workspaceId = null): array
     {
-        $sensors = $this->getWorkspaceSensors($user, $workspaceId);
+        $resolvedWorkspace = $workspaceId ?? session('active_workspace', $user->id);
+        $cacheKey = $user->id . ':' . $resolvedWorkspace;
+        if (isset(self::$activeAlertsRequestCache[$cacheKey])) {
+            return self::$activeAlertsRequestCache[$cacheKey];
+        }
+
+        $sensors = $this->getWorkspaceSensors($user, $resolvedWorkspace);
         $today = Carbon::now()->startOfDay();
 
         $groupBuckets = [];
@@ -703,7 +710,7 @@ class MeasurementScheduleService
         $actionableAlerts = array_values(array_filter($alerts, fn($a) => in_array($a['status'], ['overdue', 'in_tolerance', 'in_window'])));
         $upcomingAlerts = array_values(array_filter($alerts, fn($a) => $a['status'] === 'scheduled'));
 
-        return [
+        return self::$activeAlertsRequestCache[$cacheKey] = [
             'all' => $alerts,
             'items' => $actionableAlerts,
             'actionable' => $actionableAlerts,

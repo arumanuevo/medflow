@@ -65,7 +65,8 @@ class PremiumPlan implements PlanInterface
 
     public function getPrice(): float
     {
-        $prices = @json_decode(file_get_contents(storage_path('app/pricing.json')), true) ?: ['basico' => 10000.00, 'premium' => 25000.00];
+        $path = storage_path('app/pricing.json');
+        $prices = (file_exists($path) ? @json_decode((string) @file_get_contents($path), true) : null) ?: ['basico' => 10000.00, 'premium' => 25000.00];
         return isset($prices['premium']) ? (float)$prices['premium'] : 25000.00;
     }
 

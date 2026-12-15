@@ -95,7 +95,7 @@
             @if(isset($item['admin_only']) && $item['admin_only'] && !auth()->user()->hasRole('admin'))
                 @continue
             @endif
-            @if($isPaused && $item['route'] !== 'dashboard' && $item['route'] !== 'profile.index')
+            @if($isPaused && ($item['url'] ?? '') !== '/dashboard' && ($item['url'] ?? '') !== '/profile')
                 @continue
             @endif
             

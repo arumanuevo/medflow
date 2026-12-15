@@ -14,9 +14,29 @@ class PlanFactory
         'premium' => PremiumPlan::class,
     ];
 
+    /**
+     * Normaliza alias o variantes de nombres de plan (ej: 'básico', 'enterprise').
+     */
+    public static function normalizePlanKey(?string $planKey): ?string
+    {
+        if ($planKey === null) {
+            return null;
+        }
+
+        $normalized = mb_strtolower(trim($planKey), 'UTF-8');
+
+        return match ($normalized) {
+            'free', 'gratuito' => 'free',
+            'basico', 'básico' => 'basico',
+            'premium', 'enterprise', 'corporativo' => 'premium',
+            default => null,
+        };
+    }
+
     public static function make(string $planKey, ?User $user = null): PlanInterface
     {
-        $class = self::$plans[$planKey] ?? null;
+        $normalized = self::normalizePlanKey($planKey);
+        $class = $normalized ? (self::$plans[$normalized] ?? null) : null;
 
         if (!$class) {
             throw new InvalidArgumentException("Plan no soportado: {$planKey}");
@@ -27,22 +47,25 @@ class PlanFactory
 
     public static function makeFromUser(User $user): PlanInterface
     {
-        // ✅ 1. Verificar si tiene suscripción activa
+        // ✅ 1. Verificar si tiene suscripción base activa y soportada
         $activeSubscription = $user->getActiveSubscription();
 
         if ($activeSubscription) {
-            // Si tiene suscripción activa, usar el plan correspondiente
-            return self::make($activeSubscription->plan, $user);
+            $normalizedSubPlan = self::normalizePlanKey($activeSubscription->plan);
+            if ($normalizedSubPlan && isset(self::$plans[$normalizedSubPlan])) {
+                return self::make($normalizedSubPlan, $user);
+            }
         }
 
         // ✅ 2. Verificar si tiene un plan asignado en el campo subscription_plan
-        if ($user->subscription_plan && in_array($user->subscription_plan, ['free', 'basico', 'premium'])) {
+        $normalizedUserPlan = self::normalizePlanKey($user->subscription_plan);
+        if ($normalizedUserPlan && isset(self::$plans[$normalizedUserPlan])) {
             // Si el plan es 'basico' o 'premium' pero no hay suscripción activa, es un downgrade
-            if ($user->subscription_plan !== 'free') {
+            if ($normalizedUserPlan !== 'free') {
                 // ✅ Guardar en sesión para que el frontend lo use
-                session(['previous_plan' => $user->subscription_plan]);
+                session(['previous_plan' => $normalizedUserPlan]);
             }
-            return self::make($user->subscription_plan, $user);
+            return self::make($normalizedUserPlan, $user);
         }
 
         // ✅ 3. Si es admin, darle Premium

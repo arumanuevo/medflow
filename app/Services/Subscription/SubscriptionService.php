@@ -216,6 +216,7 @@ class SubscriptionService
         $activeSubscription = $this->user->getActiveSubscription();
         $expiredSub = Subscription::where('user_id', $this->user->id)
             ->where('status', 'expired')
+            ->where('plan', 'not like', 'Pack%')
             ->orderBy('updated_at', 'desc')
             ->first();
 
@@ -340,9 +341,10 @@ class SubscriptionService
      */
     public function checkAndUpdateExpiredSubscription(): bool
     {
-        // Buscar TODAS las suscripciones activas cuya fecha de expiración ya pasó
+        // Buscar TODAS las suscripciones base activas cuya fecha de expiración ya pasó (excluyendo Packs Extras)
         $expiredSubscriptions = Subscription::where('user_id', $this->user->id)
             ->where('status', 'active')
+            ->where('plan', 'not like', 'Pack%')
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now())
             ->get();
@@ -369,8 +371,21 @@ class SubscriptionService
         $this->user->subscription_plan = 'free';
         $this->user->save();
 
-        // ✅ 4. ACTUALIZAR ROLES
-        $this->user->syncRoles(['consumidor']);
+        // ✅ 4. ACTUALIZAR ROLES (preservando roles administrativos si los tuviera)
+        try {
+            $rolesToKeep = ['consumidor'];
+            if ($this->user->hasRole('admin')) {
+                $rolesToKeep[] = 'admin';
+            }
+            if ($this->user->hasRole('superadmin')) {
+                $rolesToKeep[] = 'superadmin';
+            }
+            $this->user->syncRoles($rolesToKeep);
+        } catch (\Throwable $e) {
+            Log::error('Error al sincronizar roles en expiración de suscripción: ' . $e->getMessage(), [
+                'user_id' => $this->user->id,
+            ]);
+        }
 
         // ✅ 5. PAUSAR ACCESOS A COLABORADORES SI EXISTEN
         // Dado que el plan Free no permite colaboradores nativamente, debemos revocar el acceso
