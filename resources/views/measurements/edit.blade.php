@@ -451,7 +451,28 @@
                                         <i class="bi bi-tag me-1 text-primary"></i>
                                         <span id="photoNameDisplay">{{ $fotoPath !== 'Sin Foto' ? $fotoPath : 'Sin foto' }}</span>
                                     </div>
-                                    
+
+                                    <div class="mt-1">
+                                        <label for="photoFilenameInput" class="form-label small fw-semibold text-muted mb-1">
+                                            Nombre de archivo en BD (editable)
+                                        </label>
+                                        <input type="text" class="form-control form-control-sm" id="photoFilenameInput"
+                                               value="{{ $fotoPath !== 'Sin Foto' ? basename(str_replace('\\', '/', $fotoPath)) : '' }}"
+                                               placeholder="Ej: 100_17-06-2026.jpg">
+                                        <div class="form-check form-switch mt-1">
+                                            <input class="form-check-input" type="checkbox" id="renamePhysicalFileCheck">
+                                            <label class="form-check-label small text-muted" for="renamePhysicalFileCheck">
+                                                Renombrar también el archivo físico en el servidor
+                                            </label>
+                                        </div>
+                                        <div class="form-check form-switch mt-1">
+                                            <input class="form-check-input" type="checkbox" id="syncPhotoDateCheck" checked>
+                                            <label class="form-check-label small text-muted" for="syncPhotoDateCheck">
+                                                Si cambia la fecha, renombrar foto (BD + servidor)
+                                            </label>
+                                        </div>
+                                    </div>
+
                                     <input type="hidden" id="photo" name="data[foto]" value="{{ $fotoPath }}">
                                     
                                     <small class="text-muted text-center">
@@ -600,6 +621,21 @@ $(document).ready(function() {
     let photoUploaded = true; // Si tiene foto original, ya está subida
     let photoEnabled = true;
     let isNewPhoto = false;
+
+    // Sincronizar edición manual del nombre de foto en BD
+    $('#photoFilenameInput').on('input', function() {
+        const val = $(this).val().trim();
+        if (val === '') {
+            $('#photo').val('Sin Foto');
+            $('#photoNameDisplay').text('Sin foto');
+        } else {
+            const rel = val.startsWith('/') ? val : '/measurements/' + val;
+            $('#photo').val(rel);
+            $('#photoNameDisplay').text(rel);
+            hasRealPhoto = true;
+            $('#photoToggle').prop('checked', true);
+        }
+    });
 
     // =============================================
     // 2. TOGGLE DE FOTO
@@ -851,12 +887,15 @@ $(document).ready(function() {
             sensor_id: medidorId,
             medidor_id: medidorId,
             data: {
+                valor: consumoNum,
                 consumo_m3: consumoNum,
                 foto: $('#photo').val(),
                 fecha_medicion: fecha,
                 campos_personalizados: {}
             },
-            measured_at: fecha
+            measured_at: fecha,
+            rename_physical_file: $('#renamePhysicalFileCheck').is(':checked') ? 1 : 0,
+            sync_photo_date_name: $('#syncPhotoDateCheck').is(':checked') ? 1 : 0
         };
 
         // Agregar campos personalizados

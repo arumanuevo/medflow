@@ -562,7 +562,9 @@ class MeasurementController extends Controller
             'data.foto' => 'nullable|string',
             'data.campos_personalizados' => 'nullable|array',
             'measured_at' => 'sometimes|date',
-            'force' => 'sometimes|boolean'
+            'force' => 'sometimes|boolean',
+            'rename_physical_file' => 'sometimes|boolean',
+            'sync_photo_date_name' => 'sometimes|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -633,9 +635,85 @@ class MeasurementController extends Controller
             $updateData['data']['valor'] = $newValue;
         }
 
-        // Actualizar la foto si se envía en la petición
+        $existingData = is_array($measurement->data) ? $measurement->data : [];
+        $oldPhotoRel = $existingData['foto'] ?? 'Sin Foto';
+        $oldMeasuredAt = $measurement->measured_at ? Carbon::parse($measurement->measured_at) : null;
+        $physicalFileRenamed = false;
+        $photoRenameNotice = null;
+
+        // Actualizar la foto si se envía en la petición (con normalización segura y renombrado físico opcional)
+        $photoExplicitlyChanged = false;
         if ($request->has('data.foto')) {
-            $updateData['data']['foto'] = $request->data['foto'];
+            $rawNewFoto = trim((string) ($request->data['foto'] ?? ''));
+            if ($rawNewFoto === '' || in_array(strtolower($rawNewFoto), ['sin foto', 'sin_foto', 'none', 'null', 'n/a', '-'], true)) {
+                $normalizedNewFoto = 'Sin Foto';
+            } else {
+                $normalizedSlash = str_replace('\\', '/', $rawNewFoto);
+                $subDir = str_contains($normalizedSlash, 'measurements/fotos/') ? 'measurements/fotos' : 'measurements';
+                $cleanBase = basename($normalizedSlash);
+                if (!preg_match('/\.(jpg|jpeg|png|webp|gif)$/i', $cleanBase)) {
+                    $oldExt = pathinfo(basename(str_replace('\\', '/', (string) $oldPhotoRel)), PATHINFO_EXTENSION);
+                    $cleanBase .= '.' . ($oldExt ?: 'jpg');
+                }
+                $normalizedNewFoto = '/' . $subDir . '/' . $cleanBase;
+            }
+
+            $updateData['data']['foto'] = $normalizedNewFoto;
+            $photoExplicitlyChanged = ($normalizedNewFoto !== $oldPhotoRel);
+
+            // Si se pidió renombrar también el archivo físico en el servidor
+            if ($photoExplicitlyChanged && $request->boolean('rename_physical_file', false) && $normalizedNewFoto !== 'Sin Foto' && $oldPhotoRel && $oldPhotoRel !== 'Sin Foto' && $oldPhotoRel !== 'Expirada') {
+                $oldFullPath = $this->resolveSafeMeasurementPhotoPath($oldPhotoRel);
+                $newFullPath = $this->resolveSafeMeasurementPhotoPath($normalizedNewFoto);
+                if ($oldFullPath && $newFullPath && file_exists($oldFullPath) && is_file($oldFullPath) && $oldFullPath !== $newFullPath) {
+                    @mkdir(dirname($newFullPath), 0775, true);
+                    if (@rename($oldFullPath, $newFullPath)) {
+                        $physicalFileRenamed = true;
+                        $photoRenameNotice = 'Archivo físico renombrado en el servidor a ' . basename($newFullPath);
+                    }
+                }
+            }
+        }
+
+        // Si cambió la fecha y se pidió sincronizar el nombre de la foto asociada (BD + archivo físico en servidor)
+        if (!$photoExplicitlyChanged && $request->has('measured_at') && $request->boolean('sync_photo_date_name', false) && $oldMeasuredAt && $oldPhotoRel && $oldPhotoRel !== 'Sin Foto' && $oldPhotoRel !== 'Expirada') {
+            $newDateObj = Carbon::parse($request->measured_at);
+            if ($newDateObj->format('Y-m-d') !== $oldMeasuredAt->format('Y-m-d')) {
+                $oldSlash = str_replace('\\', '/', $oldPhotoRel);
+                $oldBase = basename($oldSlash);
+                $dirPrefix = str_contains($oldSlash, 'measurements/fotos/') ? '/measurements/fotos/' : '/measurements/';
+
+                $datePairs = [
+                    [$oldMeasuredAt->format('d-m-Y'), $newDateObj->format('d-m-Y')],
+                    [$oldMeasuredAt->format('Y-m-d'), $newDateObj->format('Y-m-d')],
+                    [$oldMeasuredAt->format('Ymd'), $newDateObj->format('Ymd')],
+                    [$oldMeasuredAt->format('d_m_Y'), $newDateObj->format('d_m_Y')],
+                    [$oldMeasuredAt->format('Y_m_d'), $newDateObj->format('Y_m_d')],
+                ];
+
+                $newBase = $oldBase;
+                foreach ($datePairs as [$fromPattern, $toPattern]) {
+                    if (str_contains($newBase, $fromPattern)) {
+                        $newBase = str_replace($fromPattern, $toPattern, $newBase);
+                        break;
+                    }
+                }
+
+                if ($newBase !== $oldBase) {
+                    $newRel = $dirPrefix . $newBase;
+                    $updateData['data']['foto'] = $newRel;
+
+                    $oldFullPath = $this->resolveSafeMeasurementPhotoPath($oldPhotoRel);
+                    $newFullPath = $this->resolveSafeMeasurementPhotoPath($newRel);
+                    if ($oldFullPath && $newFullPath && file_exists($oldFullPath) && is_file($oldFullPath) && $oldFullPath !== $newFullPath) {
+                        @mkdir(dirname($newFullPath), 0775, true);
+                        if (@rename($oldFullPath, $newFullPath)) {
+                            $physicalFileRenamed = true;
+                            $photoRenameNotice = "Foto renombrada en BD y servidor a {$newBase}";
+                        }
+                    }
+                }
+            }
         }
 
         // Validar otros campos de data
@@ -650,7 +728,7 @@ class MeasurementController extends Controller
 
         // Fusionar los datos existentes con los nuevos
         if (isset($updateData['data'])) {
-            $updateData['data'] = array_merge($measurement->data, $updateData['data']);
+            $updateData['data'] = array_merge($existingData, $updateData['data']);
         }
 
         // Actualizar la medición
@@ -661,19 +739,53 @@ class MeasurementController extends Controller
             Cache::forget("user_{$user->id}_error_stats_group_{$measurement->sensor->group_id}");
         }
 
+        $finalPhotoRel = $measurement->data['foto'] ?? 'Sin Foto';
+        $finalFullPath = ($finalPhotoRel && $finalPhotoRel !== 'Sin Foto' && $finalPhotoRel !== 'Expirada')
+            ? $this->resolveSafeMeasurementPhotoPath($finalPhotoRel)
+            : null;
+        $physicalExists = $finalFullPath ? (file_exists($finalFullPath) && is_file($finalFullPath)) : false;
+
         return response()->json([
             'success' => true,
-            'message' => 'Medición actualizada correctamente',
-            'data' => $measurement
+            'message' => $photoRenameNotice ?: 'Medición actualizada correctamente',
+            'data' => $measurement,
+            'physical_file_renamed' => $physicalFileRenamed,
+            'physical_file_exists' => $physicalExists,
         ]);
     }
+
     /**
-     * Actualiza la foto de una medición existente manualmente.
+     * Resuelve de forma segura una ruta relativa de foto dentro de public/measurements (evita path traversal).
+     */
+    private function resolveSafeMeasurementPhotoPath(string $relativePhoto): ?string
+    {
+        $cleanSlash = ltrim(str_replace('\\', '/', trim($relativePhoto)), '/');
+        if ($cleanSlash === '' || str_contains($cleanSlash, '..')) {
+            return null;
+        }
+        $baseName = basename($cleanSlash);
+        if ($baseName === '' || $baseName === '.' || $baseName === '..') {
+            return null;
+        }
+        if (str_starts_with($cleanSlash, 'measurements/fotos/')) {
+            return public_path('measurements/fotos/' . $baseName);
+        }
+        return public_path('measurements/' . $baseName);
+    }
+
+    /**
+     * Actualiza la foto de una medición existente manualmente o desde el asistente de vinculación masiva.
+     * Soporta naming_mode:
+     * - 'keep_db_name': guarda/renombra el archivo físico al nombre ya registrado en la BD.
+     * - 'keep_uploaded_name': conserva el nombre del archivo subido y actualiza la BD.
+     * - 'auto' (por defecto): genera measurement_{id}_{timestamp}.{ext}.
      */
     public function updatePhoto(Request $request, Measurement $measurement)
     {
         $request->validate([
-            'foto' => 'required|image|mimes:jpeg,png,jpg,webp|max:10240'
+            'foto' => 'required_without:temp_photo_file|nullable|image|mimes:jpeg,png,jpg,webp|max:10240',
+            'temp_photo_file' => 'required_without:foto|nullable|string|max:255',
+            'naming_mode' => 'sometimes|string|in:auto,keep_db_name,keep_uploaded_name',
         ]);
 
         $user = auth()->user();
@@ -684,36 +796,86 @@ class MeasurementController extends Controller
         }
 
         try {
-            $file = $request->file('foto');
-            $extension = $file->getClientOriginalExtension();
-            $timestamp = now()->format('Ymd_His');
-            $filename = 'measurement_' . $measurement->id . '_' . $timestamp . '.' . $extension;
-
-            $path = public_path('measurements');
-            if (!file_exists($path)) {
-                mkdir($path, 0775, true);
+            $namingMode = $request->input('naming_mode', 'auto');
+            $destDir = public_path('measurements');
+            if (!file_exists($destDir)) {
+                mkdir($destDir, 0775, true);
             }
 
-            $currentData = $measurement->data ?? [];
+            $currentData = is_array($measurement->data) ? $measurement->data : [];
+            $existingDbFoto = trim((string) ($currentData['foto'] ?? ''));
+            $hasDbFilename = $existingDbFoto !== '' && !in_array(strtolower($existingDbFoto), ['sin foto', 'sin_foto', 'expirada', 'n/a', 'na', 'null', 'none', '-'], true);
+            $dbBaseName = $hasDbFilename ? basename(str_replace('\\', '/', $existingDbFoto)) : '';
 
-            // Remove old photo if exists
-            if (isset($currentData['foto']) && $currentData['foto']) {
-                $oldPath = public_path(ltrim($currentData['foto'], '/'));
-                if (file_exists($oldPath) && is_file($oldPath)) {
+            $isTempFile = !$request->hasFile('foto') && $request->filled('temp_photo_file');
+            $tempFullPath = null;
+
+            if ($isTempFile) {
+                $tempBase = basename(str_replace('\\', '/', (string) $request->input('temp_photo_file')));
+                $tempFullPath = storage_path('app/tmp_bulk_photos/' . $user->id . DIRECTORY_SEPARATOR . $tempBase);
+                if (!file_exists($tempFullPath) || !is_file($tempFullPath)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'El archivo temporal expiró o no se encontró. Vuelve a cargar el ZIP.'
+                    ], 404);
+                }
+                $uploadedBase = $tempBase;
+                $extension = strtolower(pathinfo($tempBase, PATHINFO_EXTENSION)) ?: 'jpg';
+            } else {
+                $file = $request->file('foto');
+                $uploadedBase = basename($file->getClientOriginalName());
+                $extension = strtolower($file->getClientOriginalExtension()) ?: 'jpg';
+            }
+
+            if ($namingMode === 'keep_db_name' && $hasDbFilename && $dbBaseName !== '') {
+                $filename = $dbBaseName;
+                if (!preg_match('/\.(jpg|jpeg|png|webp|gif)$/i', $filename)) {
+                    $filename .= '.' . $extension;
+                }
+            } elseif ($namingMode === 'keep_uploaded_name') {
+                $filename = $uploadedBase;
+                if (!preg_match('/\.(jpg|jpeg|png|webp|gif)$/i', $filename)) {
+                    $filename .= '.' . $extension;
+                }
+            } else {
+                $timestamp = now()->format('Ymd_His');
+                $filename = 'measurement_' . $measurement->id . '_' . $timestamp . '.' . $extension;
+            }
+
+            $targetFullPath = $destDir . DIRECTORY_SEPARATOR . $filename;
+
+            // Eliminar foto vieja si tenía un nombre distinto y existía físicamente
+            if ($hasDbFilename) {
+                $oldPath = $this->resolveSafeMeasurementPhotoPath($existingDbFoto);
+                if ($oldPath && $oldPath !== $targetFullPath && file_exists($oldPath) && is_file($oldPath)) {
                     @unlink($oldPath);
                 }
             }
 
-            $file->move($path, $filename);
+            if ($isTempFile) {
+                if (!@rename($tempFullPath, $targetFullPath)) {
+                    @copy($tempFullPath, $targetFullPath);
+                    @unlink($tempFullPath);
+                }
+            } else {
+                $request->file('foto')->move($destDir, $filename);
+            }
 
             $currentData['foto'] = '/measurements/' . $filename;
             $measurement->data = $currentData;
             $measurement->save();
 
+            $msg = ($namingMode === 'keep_db_name' && $hasDbFilename)
+                ? "Foto guardada y renombrada físicamente a {$filename} para coincidir con la BD."
+                : "Foto adjuntada correctamente ({$filename}).";
+
             return response()->json([
                 'success' => true,
-                'message' => 'Foto adjuntada correctamente',
-                'photo_path' => $currentData['foto']
+                'message' => $msg,
+                'photo_path' => $currentData['foto'],
+                'filename' => $filename,
+                'naming_mode' => $namingMode,
+                'measurement_id' => $measurement->id,
             ]);
 
         } catch (\Exception $e) {
@@ -2296,6 +2458,24 @@ class MeasurementController extends Controller
 
                 $target = $validPhotoTargets[$cleanBaseLower] ?? $validPhotoTargets[$nameWithoutExt] ?? null;
                 if (!$target) {
+                    // Guardar temporalmente la imagen no coincidente del ZIP para permitir vinculación/renombrado con 1 clic
+                    $tempDir = storage_path('app/tmp_bulk_photos/' . $user->id);
+                    if (!file_exists($tempDir)) {
+                        @mkdir($tempDir, 0775, true);
+                    }
+                    $tempStream = $zip->getStream($entryName);
+                    $savedTempFile = null;
+                    if ($tempStream) {
+                        $tempDest = $tempDir . DIRECTORY_SEPARATOR . $cleanBase;
+                        $tempOut = @fopen($tempDest, 'wb');
+                        if ($tempOut) {
+                            stream_copy_to_stream($tempStream, $tempOut);
+                            fclose($tempOut);
+                            $savedTempFile = $cleanBase;
+                        }
+                        fclose($tempStream);
+                    }
+
                     $skippedNoMatch++;
                     $processingItems[] = [
                         'file' => $cleanBase,
@@ -2306,7 +2486,8 @@ class MeasurementController extends Controller
                         'identifier' => '-',
                         'group' => '-',
                         'date' => '-',
-                        'measurement_id' => '-'
+                        'measurement_id' => '-',
+                        'temp_photo_file' => $savedTempFile,
                     ];
                     continue;
                 }
@@ -2403,6 +2584,19 @@ class MeasurementController extends Controller
 
                 $target = $validPhotoTargets[$cleanBaseLower] ?? $validPhotoTargets[$nameWithoutExt] ?? null;
                 if (!$target) {
+                    // Guardar temporalmente la imagen no coincidente para permitir vinculación/renombrado con 1 clic sin re-subir
+                    $tempDir = storage_path('app/tmp_bulk_photos/' . $user->id);
+                    if (!file_exists($tempDir)) {
+                        @mkdir($tempDir, 0775, true);
+                    }
+                    $savedTempFile = null;
+                    try {
+                        $photo->move($tempDir, $cleanBase);
+                        $savedTempFile = $cleanBase;
+                    } catch (\Throwable $e) {
+                        $savedTempFile = null;
+                    }
+
                     $skippedNoMatch++;
                     $processingItems[] = [
                         'file' => $cleanBase,
@@ -2413,7 +2607,8 @@ class MeasurementController extends Controller
                         'identifier' => '-',
                         'group' => '-',
                         'date' => '-',
-                        'measurement_id' => '-'
+                        'measurement_id' => '-',
+                        'temp_photo_file' => $savedTempFile,
                     ];
                     continue;
                 }

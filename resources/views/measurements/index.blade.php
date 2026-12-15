@@ -762,12 +762,40 @@
                     </div>
 
                     <div id="photoUploadContainer" class="mt-3 p-3 bg-light rounded text-start">
-                        <label class="form-label fw-bold">Adjuntar o Reemplazar Foto (Manual)</label>
+                        <div class="mb-3 pb-3 border-bottom">
+                            <label class="form-label fw-bold mb-1">
+                                <i class="bi bi-pencil-square text-primary me-1"></i> Nombre de Foto en BD (Empatar con archivo físico)
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text">/measurements/</span>
+                                <input type="text" class="form-control" id="editDbPhotoNameInput" placeholder="Ej: 100_17-06-2026.jpg">
+                                <button class="btn btn-primary" type="button" id="btnSaveDbPhotoName">
+                                    <i class="bi bi-check-lg me-1"></i> Guardar Nombre
+                                </button>
+                            </div>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="chkRenamePhysicalFile">
+                                <label class="form-check-label small text-muted" for="chkRenamePhysicalFile">
+                                    Renombrar también el archivo físico en el servidor (si ya existe con el nombre anterior)
+                                </label>
+                            </div>
+                            <div id="dbPhotoNameResult" class="mt-2 small" style="display:none;"></div>
+                        </div>
+
+                        <label class="form-label fw-bold mb-1">
+                            <i class="bi bi-cloud-upload text-success me-1"></i> Adjuntar o Reemplazar Foto (Manual)
+                        </label>
                         <input type="hidden" id="uploadPhotoMeasurementsId" value="">
                         <div class="input-group">
                             <input type="file" class="form-control" id="newPhotoInput" accept="image/*">
                             <button class="btn btn-success" type="button" id="submitNewPhotoBtn"><i
                                     class="bi bi-cloud-upload"></i> Subir</button>
+                        </div>
+                        <div class="form-check form-switch mt-2">
+                            <input class="form-check-input" type="checkbox" id="chkKeepDbNameOnUpload" checked>
+                            <label class="form-check-label small text-muted" for="chkKeepDbNameOnUpload">
+                                Renombrar el archivo físico subido para que coincida con el nombre guardado en la BD (si ya tiene uno)
+                            </label>
                         </div>
                         <div id="uploadResult" class="mt-2 text-center" style="display:none;"></div>
                     </div>
@@ -859,6 +887,12 @@
                         <div class="mb-3">
                             <label class="form-label fw-bold">Fecha y Hora <span class="text-danger">*</span></label>
                             <input type="datetime-local" class="form-control" id="quickEditDate" required>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="quickEditSyncPhotoDate" checked>
+                                <label class="form-check-label small text-muted" for="quickEditSyncPhotoDate">
+                                    Si la foto contiene la fecha en su nombre, renombrarla automáticamente en BD y en el servidor
+                                </label>
+                            </div>
                         </div>
                         <div class="mb-3">
                             <div class="form-check form-switch mb-1">
@@ -1082,6 +1116,7 @@
                                             <th>Diagnóstico / Motivo</th>
                                             <th>Medidor</th>
                                             <th>Fecha</th>
+                                            <th class="text-center">Acción</th>
                                         </tr>
                                     </thead>
                                     <tbody id="bulkPhotoAuditTableBody">
@@ -1356,6 +1391,86 @@
                     <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
                     <button type="button" class="btn btn-success rounded-pill px-4 fw-semibold" id="btnConfirmSendWhatsApp">
                         <i class="bi bi-whatsapp me-1"></i> Abrir WhatsApp (Web / App)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal para Vincular y Renombrar Foto No Coincidente -->
+    <div class="modal fade" id="linkUnmatchedPhotoModal" tabindex="-1" aria-hidden="true" style="z-index: 1065;">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-link-45deg text-warning me-2"></i> Vincular / Renombrar Foto No Coincidente
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-light border d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 mb-3">
+                        <div>
+                            <span class="small text-muted d-block">Archivo físico subido sin coincidencia:</span>
+                            <strong class="text-primary" id="linkUnmatchedFilename">-</strong>
+                        </div>
+                        <span class="badge bg-warning text-dark">Renombrado inteligente en servidor</span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">1. Buscar medición destino (por medidor, lote, identificador, fecha o nombre de foto en BD)</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control" id="linkUnmatchedSearchInput" placeholder="Ej: 100, San Gabriel, 2026-06, A16F...">
+                            <button class="btn btn-primary" type="button" id="btnSearchUnmatchedTarget">Buscar</button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive border rounded mb-3" style="max-height: 230px; overflow-y: auto;">
+                        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.8rem;">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 32px;"></th>
+                                    <th>ID</th>
+                                    <th>Medidor / Identificador</th>
+                                    <th>Fecha</th>
+                                    <th>Valor</th>
+                                    <th>Nombre Foto en BD</th>
+                                </tr>
+                            </thead>
+                            <tbody id="linkUnmatchedResultsBody">
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-3">
+                                        Escribe un criterio o haz clic en Buscar para listar mediciones.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="p-3 bg-light rounded border mb-2">
+                        <label class="form-label fw-bold small mb-2">2. ¿Cómo deseas empatar el nombre entre la BD y el archivo físico?</label>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="linkNamingMode" id="linkModeKeepDb" value="keep_db_name" checked>
+                            <label class="form-check-label small" for="linkModeKeepDb">
+                                <strong>Renombrar el archivo físico en el servidor al nombre guardado en la BD</strong>
+                                <span class="text-muted d-block" id="linkModeKeepDbHint">El archivo subido se guardará físicamente con el nombre que ya espera la tabla en BD (si la medición no tiene nombre, conservará el nombre subido).</span>
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="linkNamingMode" id="linkModeKeepUploaded" value="keep_uploaded_name">
+                            <label class="form-check-label small" for="linkModeKeepUploaded">
+                                <strong>Conservar el nombre del archivo subido y actualizar el campo en la BD</strong>
+                                <span class="text-muted d-block">La imagen se guardará con su nombre físico actual y se actualizará el registro en la BD para que apunte a ella.</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="linkUnmatchedFeedback" class="mt-2 d-none"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-success btn-sm fw-bold" id="btnConfirmLinkUnmatchedPhoto" disabled>
+                        <i class="bi bi-check2-circle me-1"></i> Vincular y Guardar en Servidor
                     </button>
                 </div>
             </div>
@@ -2077,6 +2192,7 @@
                 $('.viewPhotoBtn').click(function () {
                     const photoPath = $(this).data('photo-path');
                     const mId = $(this).data('measurement-id');
+                    const baseName = photoPath ? String(photoPath).replace(/\\/g, '/').split('/').pop() : '';
                     $('#modalPhoto').attr('src', photoPath).show();
                     $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
                     $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
@@ -2085,6 +2201,10 @@
                     }
                     $('#downloadPhoto').attr('href', photoPath).show();
                     $('#uploadPhotoMeasurementsId').val(mId);
+                    $('#editDbPhotoNameInput').val(baseName);
+                    $('#chkRenamePhysicalFile').prop('checked', false);
+                    $('#chkKeepDbNameOnUpload').prop('checked', true);
+                    $('#dbPhotoNameResult').hide().empty();
                     $('#photoModalLabel').text('Ver/Reemplazar Foto');
                     $('#photoUploadContainer').show();
                     $('#uploadResult').hide();
@@ -2098,7 +2218,11 @@
                     $('#photoViewerViewport').removeClass('d-flex').addClass('d-none');
                     $('#downloadPhoto').hide();
                     $('#uploadPhotoMeasurementsId').val(mId);
-                    $('#photoModalLabel').text('Subir Foto Manual');
+                    $('#editDbPhotoNameInput').val('');
+                    $('#chkRenamePhysicalFile').prop('checked', false);
+                    $('#chkKeepDbNameOnUpload').prop('checked', false);
+                    $('#dbPhotoNameResult').hide().empty();
+                    $('#photoModalLabel').text('Subir o Vincular Foto Manual');
                     $('#photoUploadContainer').show();
                     $('#uploadResult').hide();
                     $('#photoModal').modal('show');
@@ -2520,6 +2644,63 @@
                 });
             }
 
+            // Guardar nombre de archivo de foto editado manualmente en BD (+ renombrado físico opcional)
+            $('#btnSaveDbPhotoName').click(function () {
+                const measurementId = $('#uploadPhotoMeasurementsId').val();
+                const newName = ($('#editDbPhotoNameInput').val() || '').trim();
+                const renamePhysical = $('#chkRenamePhysicalFile').is(':checked') ? 1 : 0;
+
+                if (!measurementId) return;
+
+                const btn = $(this);
+                const origHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+
+                $.ajax({
+                    url: `/api/measurements/${measurementId}`,
+                    type: 'PUT',
+                    headers: {
+                        'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'),
+                        'Authorization': 'Bearer ' + localStorage.getItem('token'),
+                        'Accept': 'application/json'
+                    },
+                    data: {
+                        'data': { 'foto': newName !== '' ? newName : 'Sin Foto' },
+                        'rename_physical_file': renamePhysical,
+                        'force': 1
+                    },
+                    success: function (response) {
+                        if (response.success) {
+                            const updatedFoto = response.data?.data?.foto || 'Sin Foto';
+                            const existsBadge = updatedFoto === 'Sin Foto'
+                                ? '<span class="badge bg-secondary">Sin foto asignada</span>'
+                                : (response.physical_file_exists
+                                    ? '<span class="badge bg-success">Archivo físico encontrado en servidor</span>'
+                                    : '<span class="badge bg-warning text-dark">Guardado en BD (falta subir archivo físico con ese nombre)</span>');
+                            $('#dbPhotoNameResult')
+                                .html(`<div class="alert alert-success py-1 px-2 mb-0">✅ ${escapeHtml(response.message)}<br>${existsBadge}</div>`)
+                                .show();
+                            if (response.physical_file_exists && updatedFoto !== 'Sin Foto') {
+                                $('#modalPhoto').attr('src', updatedFoto + '?t=' + Date.now()).show();
+                                $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
+                                $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
+                                $('#downloadPhoto').attr('href', updatedFoto).show();
+                            }
+                            loadMeasurements();
+                        } else {
+                            $('#dbPhotoNameResult').html(`<div class="alert alert-danger py-1 px-2 mb-0">❌ ${escapeHtml(response.message || 'Error')}</div>`).show();
+                        }
+                    },
+                    error: function (xhr) {
+                        const msg = xhr.responseJSON?.message || 'Error al actualizar el nombre de la foto.';
+                        $('#dbPhotoNameResult').html(`<div class="alert alert-danger py-1 px-2 mb-0">❌ ${escapeHtml(msg)}</div>`).show();
+                    },
+                    complete: function () {
+                        btn.prop('disabled', false).html(origHtml);
+                    }
+                });
+            });
+
             // Lógica para subir foto manual
             $('#submitNewPhotoBtn').click(function () {
                 const measurementId = $('#uploadPhotoMeasurementsId').val();
@@ -2533,6 +2714,9 @@
                 const file = fileInput.files[0];
                 const formData = new FormData();
                 formData.append('foto', file);
+                if ($('#chkKeepDbNameOnUpload').is(':checked')) {
+                    formData.append('naming_mode', 'keep_db_name');
+                }
 
                 const btnText = $(this).html();
                 $(this).html('<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Subiendo...').prop('disabled', true);
@@ -3318,6 +3502,7 @@
                 const val = $('#quickEditValue').val();
                 const date = $('#quickEditDate').val();
                 const force = $('#quickEditForce').is(':checked');
+                const syncPhotoDate = $('#quickEditSyncPhotoDate').is(':checked');
 
                 if (val === '' || !date) {
                     $('#quickEditAlert').removeClass('d-none').text('Por favor complete la lectura y la fecha.');
@@ -3338,7 +3523,8 @@
                     data: {
                         'data': { 'valor': parseFloat(val) },
                         'measured_at': date,
-                        'force': force ? 1 : 0
+                        'force': force ? 1 : 0,
+                        'sync_photo_date_name': syncPhotoDate ? 1 : 0
                     },
                     success: function (resp) {
                         btn.prop('disabled', false).html('<i class="bi bi-check-lg me-1"></i> Guardar Corrección');
@@ -3481,7 +3667,7 @@
                 if (toShow.length === 0) {
                     $('#bulkPhotoAuditTableBody').html(`
                         <tr>
-                            <td colspan="5" class="text-center text-muted py-3">
+                            <td colspan="6" class="text-center text-muted py-3">
                                 <i class="bi bi-info-circle me-1"></i> No se encontraron archivos con los criterios seleccionados.
                             </td>
                         </tr>
@@ -3492,6 +3678,7 @@
 
                 let html = '';
                 toShow.forEach((item) => {
+                    const itemIdx = currentBulkPhotoItems.indexOf(item);
                     let badgeClass = 'bg-secondary';
                     if (item.status === 'linked') {
                         badgeClass = 'bg-success';
@@ -3503,6 +3690,11 @@
 
                     const sensorInfo = item.sensor && item.sensor !== '-' ? `${escapeHtml(item.sensor)} <small class="text-muted">(${escapeHtml(item.identifier || '')})</small>` : '<span class="text-muted">-</span>';
                     const dateInfo = item.date && item.date !== '-' ? escapeHtml(item.date) : '<span class="text-muted">-</span>';
+                    const actionCell = (item.status === 'no_match')
+                        ? `<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 text-nowrap btn-open-link-unmatched" data-item-index="${itemIdx}" title="Vincular a una medición y renombrar el archivo físico en el servidor">
+                               <i class="bi bi-link-45deg"></i> Vincular / Renombrar
+                           </button>`
+                        : (item.status === 'linked' ? '<span class="text-success small"><i class="bi bi-check-lg"></i></span>' : '<span class="text-muted small">-</span>');
 
                     html += `
                         <tr>
@@ -3512,7 +3704,7 @@
                             <td>
                                 <span class="badge ${badgeClass}" style="font-size: 0.72rem;">${escapeHtml(item.status_label || item.status)}</span>
                             </td>
-                            <td class="text-break" style="max-width: 250px;">
+                            <td class="text-break" style="max-width: 240px;">
                                 ${escapeHtml(item.reason || '')}
                             </td>
                             <td>
@@ -3520,6 +3712,9 @@
                             </td>
                             <td>
                                 ${dateInfo}
+                            </td>
+                            <td class="text-center">
+                                ${actionCell}
                             </td>
                         </tr>
                     `;
@@ -3749,6 +3944,204 @@
                     $('#btnSubmitBulkPhotos').prop('disabled', false);
                     alert(err.message || 'Error al procesar el lote de fotos en el servidor.');
                 }
+            });
+
+            // =========================================================
+            // 🔗 VINCULAR / RENOMBRAR FOTO NO COINCIDENTE A UNA MEDICIÓN
+            // =========================================================
+            let activeUnmatchedItemIndex = null;
+            let selectedUnmatchedTargetMeasurement = null;
+
+            function searchUnmatchedTargetMeasurements(queryText) {
+                const params = {
+                    per_page: 15,
+                    sort_field: 'measured_at',
+                    sort_direction: 'desc'
+                };
+                const currentGroup = $('#groupFilter').val();
+                if (currentGroup) params.group_id = currentGroup;
+                if (queryText) params.search = queryText;
+
+                $('#linkUnmatchedResultsBody').html('<tr><td colspan="6" class="text-center py-3"><span class="spinner-border spinner-border-sm me-1"></span> Buscando mediciones...</td></tr>');
+                $('#btnConfirmLinkUnmatchedPhoto').prop('disabled', true);
+                selectedUnmatchedTargetMeasurement = null;
+
+                $.ajax({
+                    url: '/api/measurements',
+                    type: 'GET',
+                    data: params,
+                    headers: {
+                        'Authorization': 'Bearer ' + localStorage.getItem('token'),
+                        'Accept': 'application/json'
+                    },
+                    success: function (res) {
+                        const rows = (res && res.success && Array.isArray(res.data)) ? res.data : [];
+                        if (rows.length === 0) {
+                            $('#linkUnmatchedResultsBody').html('<tr><td colspan="6" class="text-center text-muted py-3">No se encontraron mediciones con ese criterio.</td></tr>');
+                            return;
+                        }
+
+                        let html = '';
+                        rows.forEach(m => {
+                            const sName = m.sensor?.name || ('Sensor #' + m.sensor_id);
+                            const sIdent = m.sensor?.identifier || '';
+                            const gName = m.sensor?.group?.name || '';
+                            const dStr = m.measured_at ? new Date(m.measured_at).toLocaleDateString('es-ES') : '-';
+                            const valStr = m.data?.valor ?? '-';
+                            const dbFoto = m.data?.foto || 'Sin Foto';
+                            const dbBase = dbFoto !== 'Sin Foto' ? String(dbFoto).replace(/\\/g, '/').split('/').pop() : 'Sin Foto';
+
+                            html += `
+                                <tr class="unmatched-target-row" style="cursor:pointer;" data-mid="${m.id}"
+                                    data-sensor="${escapeHtml(sName)}" data-ident="${escapeHtml(sIdent)}"
+                                    data-group="${escapeHtml(gName)}" data-date="${escapeHtml(dStr)}" data-dbfoto="${escapeHtml(dbBase)}">
+                                    <td class="text-center">
+                                        <input type="radio" class="form-check-input unmatched-target-radio" name="unmatchedTargetMeasurement" value="${m.id}">
+                                    </td>
+                                    <td class="fw-bold">#${m.id}</td>
+                                    <td>
+                                        <div class="fw-semibold">${escapeHtml(sName)}</div>
+                                        <small class="text-muted">${escapeHtml(sIdent)}${gName ? ' · ' + escapeHtml(gName) : ''}</small>
+                                    </td>
+                                    <td class="text-nowrap">${escapeHtml(dStr)}</td>
+                                    <td>${escapeHtml(String(valStr))}</td>
+                                    <td><code class="small">${escapeHtml(dbBase)}</code></td>
+                                </tr>
+                            `;
+                        });
+                        $('#linkUnmatchedResultsBody').html(html);
+                    },
+                    error: function () {
+                        $('#linkUnmatchedResultsBody').html('<tr><td colspan="6" class="text-center text-danger py-3">Error al buscar mediciones.</td></tr>');
+                    }
+                });
+            }
+
+            $(document).on('click', '.btn-open-link-unmatched', function () {
+                const idx = parseInt($(this).data('item-index'), 10);
+                const item = currentBulkPhotoItems[idx];
+                if (!item) return;
+
+                activeUnmatchedItemIndex = idx;
+                selectedUnmatchedTargetMeasurement = null;
+                $('#linkUnmatchedFilename').text(item.file);
+                $('#linkModeKeepDb').prop('checked', true);
+                $('#linkUnmatchedFeedback').addClass('d-none').empty();
+                $('#btnConfirmLinkUnmatchedPhoto').prop('disabled', true);
+
+                // Sugerir búsqueda inicial a partir del prefijo numérico/código del nombre del archivo
+                const nameBase = String(item.file || '').replace(/\.[^.]+$/, '');
+                const firstToken = nameBase.split(/[_\-\s]+/)[0] || '';
+                $('#linkUnmatchedSearchInput').val(firstToken);
+                $('#linkUnmatchedPhotoModal').modal('show');
+                searchUnmatchedTargetMeasurements(firstToken);
+            });
+
+            $('#btnSearchUnmatchedTarget').click(function () {
+                searchUnmatchedTargetMeasurements(($('#linkUnmatchedSearchInput').val() || '').trim());
+            });
+
+            $('#linkUnmatchedSearchInput').on('keypress', function (e) {
+                if (e.which === 13) {
+                    e.preventDefault();
+                    searchUnmatchedTargetMeasurements(($(this).val() || '').trim());
+                }
+            });
+
+            $(document).on('click', '.unmatched-target-row', function () {
+                $(this).find('.unmatched-target-radio').prop('checked', true).trigger('change');
+            });
+
+            $(document).on('change', '.unmatched-target-radio', function () {
+                const $row = $(this).closest('tr');
+                selectedUnmatchedTargetMeasurement = {
+                    id: $row.data('mid'),
+                    sensor: $row.data('sensor'),
+                    ident: $row.data('ident'),
+                    group: $row.data('group'),
+                    date: $row.data('date'),
+                    dbFoto: $row.data('dbfoto')
+                };
+                const targetNameHint = (selectedUnmatchedTargetMeasurement.dbFoto && selectedUnmatchedTargetMeasurement.dbFoto !== 'Sin Foto')
+                    ? `La imagen se guardará físicamente en el servidor como <code>${escapeHtml(selectedUnmatchedTargetMeasurement.dbFoto)}</code> para coincidir con la BD.`
+                    : `Esta medición tiene "Sin Foto" en BD: se conservará el nombre subido y se vinculará en la BD.`;
+                $('#linkModeKeepDbHint').html(targetNameHint);
+                $('#btnConfirmLinkUnmatchedPhoto').prop('disabled', false);
+            });
+
+            $('#btnConfirmLinkUnmatchedPhoto').click(function () {
+                if (activeUnmatchedItemIndex === null || !selectedUnmatchedTargetMeasurement) return;
+                const item = currentBulkPhotoItems[activeUnmatchedItemIndex];
+                if (!item) return;
+
+                const namingMode = $('input[name="linkNamingMode"]:checked').val() || 'keep_db_name';
+                const formData = new FormData();
+                formData.append('naming_mode', namingMode);
+
+                // Usar el archivo temporal guardado en servidor o, como respaldo, el File en memoria
+                if (item.temp_photo_file) {
+                    formData.append('temp_photo_file', item.temp_photo_file);
+                } else {
+                    const localMatch = selectedBulkFiles.find(f => f.name === item.file);
+                    if (!localMatch) {
+                        $('#linkUnmatchedFeedback').removeClass('d-none').html('<div class="alert alert-danger py-2 small mb-0">No se encontró el archivo para subir. Vuelve a seleccionarlo.</div>');
+                        return;
+                    }
+                    formData.append('foto', localMatch);
+                }
+
+                const btn = $(this);
+                const origHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Guardando...');
+                $('#linkUnmatchedFeedback').addClass('d-none').empty();
+
+                $.ajax({
+                    url: `/api/measurements/${selectedUnmatchedTargetMeasurement.id}/update-photo`,
+                    type: 'POST',
+                    data: formData,
+                    processData: false,
+                    contentType: false,
+                    headers: {
+                        'Authorization': 'Bearer ' + localStorage.getItem('token'),
+                        'Accept': 'application/json'
+                    },
+                    success: function (res) {
+                        if (res && res.success) {
+                            // Actualizar estado del ítem en la tabla de auditoría en vivo
+                            item.status = 'linked';
+                            item.status_label = 'Vinculada (Renombrada)';
+                            item.reason = res.message || `Vinculada a medición #${selectedUnmatchedTargetMeasurement.id}`;
+                            item.sensor = selectedUnmatchedTargetMeasurement.sensor || '-';
+                            item.identifier = selectedUnmatchedTargetMeasurement.ident || '-';
+                            item.group = selectedUnmatchedTargetMeasurement.group || '-';
+                            item.date = selectedUnmatchedTargetMeasurement.date || '-';
+                            item.measurement_id = selectedUnmatchedTargetMeasurement.id;
+                            item.temp_photo_file = null;
+
+                            const linkedCount = currentBulkPhotoItems.filter(x => x.status === 'linked').length;
+                            const noMatchCount = currentBulkPhotoItems.filter(x => x.status === 'no_match').length;
+                            const issuesCount = currentBulkPhotoItems.filter(x => x.status !== 'linked').length;
+
+                            $('#statLinkedCount').text(linkedCount);
+                            $('#statSkippedNoMatch').text(noMatchCount);
+                            $('#tabCountLinked').text(linkedCount);
+                            $('#tabCountIssues').text(issuesCount);
+
+                            renderBulkPhotoAuditTable();
+                            loadMeasurements();
+                            $('#linkUnmatchedPhotoModal').modal('hide');
+                        } else {
+                            $('#linkUnmatchedFeedback').removeClass('d-none').html(`<div class="alert alert-danger py-2 small mb-0">❌ ${escapeHtml(res?.message || 'Error al vincular')}</div>`);
+                        }
+                    },
+                    error: function (xhr) {
+                        const msg = xhr.responseJSON?.message || 'Error al vincular la imagen en el servidor.';
+                        $('#linkUnmatchedFeedback').removeClass('d-none').html(`<div class="alert alert-danger py-2 small mb-0">❌ ${escapeHtml(msg)}</div>`);
+                    },
+                    complete: function () {
+                        btn.prop('disabled', false).html(origHtml);
+                    }
+                });
             });
 
             // =========================================================
