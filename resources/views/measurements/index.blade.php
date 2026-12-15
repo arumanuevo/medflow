@@ -3911,8 +3911,13 @@
 
             // Leer parámetros de la URL para filtros o apertura automática de auditoría
             const urlParams = new URLSearchParams(window.location.search);
+            const urlGroupId = urlParams.get('group_id');
             const urlErrorType = urlParams.get('error_type');
             const openAudit = urlParams.get('open_audit');
+
+            if (urlGroupId) {
+                $('#groupFilter').val(urlGroupId);
+            }
 
             if (urlErrorType) {
                 $('#errorFilter').val(urlErrorType);

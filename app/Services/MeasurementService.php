@@ -80,11 +80,14 @@ class MeasurementService
     }
 
     /**
-     * Calcula las estadísticas de error para un usuario de forma eficiente con caché
+     * Calcula las estadísticas de error para un usuario de forma eficiente con caché.
+     * Si se pasa $groupId, calcula únicamente para ese grupo.
      */
-    public function calculateErrorStats($user)
+    public function calculateErrorStats($user, $groupId = null)
     {
-        return Cache::remember("user_{$user->id}_error_stats", 30, function () use ($user) {
+        $cacheKey = "user_{$user->id}_error_stats" . (!empty($groupId) ? "_group_{$groupId}" : '');
+
+        return Cache::remember($cacheKey, 30, function () use ($user, $groupId) {
             $query = DB::table('measurements')
                 ->join('sensors', 'sensors.id', '=', 'measurements.sensor_id')
                 ->join('sensor_groups', 'sensor_groups.id', '=', 'sensors.group_id');
@@ -92,6 +95,10 @@ class MeasurementService
             if (!$user->hasRole('admin') && !$user->hasRole('superadmin')) {
                 $allowedOwnerIds = $this->getAllowedOwnerIds($user);
                 $query->whereIn('sensor_groups.user_id', $allowedOwnerIds);
+            }
+
+            if (!empty($groupId)) {
+                $query->where('sensor_groups.id', $groupId);
             }
 
             $rows = $query->selectRaw("

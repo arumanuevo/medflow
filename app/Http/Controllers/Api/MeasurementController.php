@@ -58,8 +58,8 @@ class MeasurementController extends Controller
             $sortDirection
         );
 
-        // Calcular estadísticas de errores globalmente (con caché de 30s)
-        $errorStats = $this->measurementService->calculateErrorStats($user);
+        // Calcular estadísticas de errores (filtradas por grupo si hay uno seleccionado, con caché de 30s)
+        $errorStats = $this->measurementService->calculateErrorStats($user, $request->group_id);
 
         // Si hay filtro por estado/error, filtrar por IDs de forma ultrarrápida
         if ($request->filled('error_type')) {
@@ -871,7 +871,7 @@ class MeasurementController extends Controller
     public function getErrorStats(Request $request)
     {
         $user = $request->user();
-        return $this->measurementService->calculateErrorStats($user);
+        return $this->measurementService->calculateErrorStats($user, $request->group_id);
     }
 
     /**

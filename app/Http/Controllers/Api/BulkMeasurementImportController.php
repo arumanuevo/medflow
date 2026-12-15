@@ -393,7 +393,8 @@ public function bulkImport(Request $request)
                 'id' => $m->id,
                 'date_str' => $dateObj->format('Y-m-d'),
                 'timestamp' => $dateObj->timestamp,
-                'valor' => $val
+                'valor' => $val,
+                'is_reset' => !empty($m->data['is_reset']),
             ];
         }
 
@@ -567,7 +568,8 @@ public function bulkImport(Request $request)
                             'id' => null,
                             'date_str' => $fechaYmd,
                             'timestamp' => $timestamp,
-                            'valor' => $valorFloat
+                            'valor' => $valorFloat,
+                            'is_reset' => false,
                         ];
 
                         $successCount++;
@@ -621,6 +623,7 @@ public function bulkImport(Request $request)
                 }
                 DB::commit();
                 Cache::forget("user_{$user->id}_error_stats");
+                Cache::forget("user_{$user->id}_error_stats_group_{$group->id}");
 
                 Log::info('Mediciones importadas correctamente', [
                     'user_id' => $user->id,
@@ -633,6 +636,38 @@ public function bulkImport(Request $request)
                 DB::rollBack();
                 Log::error('Error al importar mediciones en lote: ' . $e->getMessage());
                 throw $e;
+            }
+        }
+
+        // Recalcular de forma cronológica exacta los consumos negativos consolidados del grupo
+        // (misma lógica que MeasurementService::calculateErrorStats para que coincida 100% con /mediciones)
+        $negativeConsumptionCount = 0;
+        foreach ($sensorHistories as $sId => $items) {
+            if (count($items) < 2) {
+                continue;
+            }
+            usort($items, function ($a, $b) {
+                if ($a['timestamp'] !== $b['timestamp']) {
+                    return $a['timestamp'] <=> $b['timestamp'];
+                }
+                return ((int) ($a['id'] ?? PHP_INT_MAX)) <=> ((int) ($b['id'] ?? PHP_INT_MAX));
+            });
+
+            $prevVal = null;
+            foreach ($items as $idx => $item) {
+                if ($idx === 0) {
+                    $prevVal = (float) $item['valor'];
+                    continue;
+                }
+                if (!empty($item['is_reset'])) {
+                    $prevVal = (float) $item['valor'];
+                    continue;
+                }
+                $currVal = (float) $item['valor'];
+                if ($currVal < $prevVal) {
+                    $negativeConsumptionCount++;
+                }
+                $prevVal = $currVal;
             }
         }
 

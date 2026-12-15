@@ -413,13 +413,13 @@
                                         </div>
                                     </div>
 
-                                    <!-- Alerta si hubo consumos negativos importados -->
+                                    <!-- Alerta si hubo consumos negativos detectados en el grupo -->
                                     <div id="negativeConsumptionAlert" class="alert alert-warning d-none d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                                         <div>
                                             <i class="bi bi-graph-down me-2 fs-5"></i>
-                                            <span>Se importaron <strong id="negativeCountText">0</strong> mediciones con valor menor a su lectura previa. Puedes revisarlas y corregirlas en el listado de Mediciones marcadas como <em>"Consumo Negativo"</em>.</span>
+                                            <span>En la línea temporal consolidada de este grupo hay <strong id="negativeCountText">0</strong> medición(es) con valor menor a su lectura anterior. Puedes revisarlas y corregirlas en el listado de Mediciones filtradas como <em>"Consumo Negativo"</em>.</span>
                                         </div>
-                                        <a href="{{ url('/mediciones') }}" class="btn btn-sm btn-dark text-nowrap">
+                                        <a href="{{ url('/mediciones') }}" id="auditNegativeLink" class="btn btn-sm btn-dark text-nowrap">
                                             <i class="bi bi-sliders me-1"></i> Auditar en Mediciones
                                         </a>
                                     </div>
@@ -1567,6 +1567,10 @@
 
             if (data.negative_consumption_count && data.negative_consumption_count > 0) {
                 $('#negativeCountText').text(data.negative_consumption_count.toLocaleString());
+                const auditUrl = data.group_id
+                    ? `/mediciones?group_id=${encodeURIComponent(data.group_id)}&error_type=negative_consumption`
+                    : '/mediciones?error_type=negative_consumption';
+                $('#auditNegativeLink').attr('href', auditUrl);
                 $('#negativeConsumptionAlert').removeClass('d-none');
             } else {
                 $('#negativeConsumptionAlert').addClass('d-none');
