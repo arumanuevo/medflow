@@ -244,27 +244,34 @@ Stack: Flutter (`mobile-app/`). Backend: `app/Http/Controllers/Api/MobileOffline
 - Método de identificación seleccionable: `name`, `identifier`, o `metadata_<campo>`.
 - Orden operativo: **DESPUÉS** de importar los sensores primero. El importador rastrea identificadores coincidentes y anida el histórico.
 
-#### Conflictos de formato de fecha (¡regla vital!)
-- El error más grave: Excel transforma fechas en "números de serie" ocultamente.
-- Antes de subir: la columna de fechas debe setearse explícitamente en **formato Texto (AÑO-MES-DÍA)**.
-- Parser backend (`BulkMeasurementImportController`):
-  - `^\d{4}-\d{2}-\d{2}$` → `Carbon::createFromFormat('Y-m-d', ...)` (formato ideal `YYYY-MM-DD`)
-  - `^\d{2}/\d{2}/\d{4}$` → `Carbon::createFromFormat('d/m/Y', ...)` (`DD/MM/YYYY`)
-  - Otro → `Carbon::parse(...)` (fallback)
-  - Se fuerza `setTime(0, 0, 0)`.
-  - Fecha inválida → error de fila: *"Usa formato YYYY-MM-DD o DD/MM/YYYY"*.
+#### Conflictos de formato de fecha (¡parser flexible!)
+- El importador acepta automáticamente múltiples formatos de fecha, incluso cuando Excel quita los ceros a la izquierda o guarda fechas como número de serie:
+  - `YYYY-MM-DD` o `YYYY-M-D` (ej: `2022-01-13` o `2022-1-13`)
+  - `DD/MM/YYYY` o `D/M/YYYY` (ej: `13/01/2022` o `13/1/2022`)
+  - `DD-MM-YYYY` o `D-M-YYYY` (ej: `13-1-2022`)
+  - Años de 2 dígitos (`DD/MM/YY` o `D/M/YY`), formatos con hora opcional (`13/1/2022 10:30:00`) y **números de serie de Excel** (ej: `44574`).
+- También se toleran separadores decimales con coma (`480,67`) y se recomienda guardar la columna como Texto si Excel llega a alterar la región (`MM/DD` vs `DD/MM`).
+- Se fuerza `setTime(0, 0, 0)`. Si la fecha realmente no es válida (ej: `31/02/2022`), se marca error de fila con el listado de formatos aceptados.
 - Duplicados exactos (misma fecha + mismo valor) se omiten o sobrescriben según flag `overwriteDuplicates`.
-- Consumos decrecientes/negativos históricos: con la casilla `allowNegativeConsumption = true` (activa por defecto), las lecturas con valor inferior a la anterior se importan sin descartarse y quedan señalizadas con badge rojo de `Consumo Negativo` en `/mediciones` para permitir auditoría y edición administrativa.
+- **Consumos decrecientes/negativos históricos y coherencia de auditoría:**
+  - Con la casilla `allowNegativeConsumption = true` (activa por defecto), las lecturas con valor inferior a la anterior cronológica se importan sin descartarse y quedan señalizadas con badge rojo de `Consumo Negativo` en `/mediciones`.
+  - El conteo de consumos negativos que informa la importación masiva utiliza el mismo criterio cronológico global que la tarjeta **Consumos Negativos** de `/mediciones` (incluyendo las lecturas ya existentes en la BD del mismo grupo).
+  - El enlace **"Auditar en Mediciones"** del resumen de importación abre `/mediciones?group_id=...&error_type=negative_consumption` ya filtrado al grupo importado. En el modal de Consumos Negativos se muestran el **identificador (KEY)** del sensor, sus **badges de metadatos dinámicos** (Lote, Propietario, etc.) y botones directos para marcar **Cambio de Medidor**, **Corregir** o **Eliminar**.
 
-#### Columna Foto en Importación Masiva (Referencias e Imágenes Físicas)
+#### Columna Foto en Importación Masiva, Edición de Nombre y Sincronización Física
 - El archivo Excel/CSV **solo transporta el nombre o referencia** del archivo (ej: `100_17-06-2022` o `foto1.jpg`), nunca los bytes binarios de la imagen.
 - **Normalización inteligente (`normalizePhotoName`):**
   - Si no tiene extensión (`100_17-06-2022`), el sistema agrega `.jpg` automáticamente.
   - Se almacena con el prefijo canónico `/measurements/` (ej: `/measurements/100_17-06-2022.jpg`).
   - Celdas vacías, `Sin Foto`, `N/A`, `na`, `null` se guardan como `'Sin Foto'`.
+- **Gestión del nombre de foto (BD y archivo físico en servidor):**
+  - Desde el popup **Ver / Subir Foto** en `/mediciones` o desde **Editar Medición** (`/mediciones/{id}/edit`), el administrador puede **editar el nombre de archivo registrado en la BD** (para hacerlo coincidir con el nombre físico de la foto) con opción de **renombrar también el archivo físico** si ya existe en `public/measurements/`.
+  - Al subir o reemplazar una foto manualmente en una medición que ya tenía un nombre registrado en BD, se ofrece la opción **"Conservar el nombre registrado en la BD"** para guardar la imagen física directamente con ese nombre.
+  - **Sincronización automática al cambiar la fecha:** si una medición tiene una foto cuyo nombre contiene la fecha anterior (ej: `100_17-06-2022.jpg` o `100_2022-06-17.jpg`) y el administrador cambia la fecha de la medición, el sistema actualiza automáticamente la fecha tanto en el campo `data.foto` de la BD como en el **archivo físico** en `public/measurements/` (controlable con el flag `sync_photo_date_name`).
 - **Carga de imágenes físicas:**
-  1. *Vía Interfaz Web:* En `/mediciones`, cada fila muestra el botón `[+ Subir]` o `[Ver/Reemplazar]` para subirla de forma individual con recorte y zoom.
-  2. *Vía Servidor (Lote):* Para cargas históricas masivas, el administrador puede copiar directamente los archivos físicos a la carpeta `public/measurements/` del servidor con los mismos nombres asignados en la planilla.
+  1. *Vía Interfaz Web Individual:* En `/mediciones`, cada fila muestra el botón `[+ Subir]` o `[Ver/Reemplazar]` para subirla de forma individual con recorte y zoom.
+  2. *Vía Asistente de Carga Masiva de Fotos:* Botón **Carga Masiva Fotos** en `/mediciones` (soporta `.ZIP` o múltiples archivos en lotes automáticos y permite vincular/renombrar en 1 clic fotos cuyo nombre no coincidió con la BD).
+  3. *Vía Servidor (Lote):* Para cargas históricas masivas, también se pueden copiar archivos directamente a `public/measurements/`.
 
 ### 3.6 Descarga y Expiración de Backups (Fotos)
 
@@ -465,13 +472,23 @@ Permite a los administradores con plan **Premium** georreferenciar sus medidores
        - **Consumo / Costo:** Todos, Consumo positivo (> 0), Consumo en cero (= 0), Consumo negativo (< 0), Con tarifa de costo activa o Sin tarifa de costo.
        - **Rango de Fechas:** Fecha desde y Fecha hasta.
        - **Áreas Comunes:** Botón de alternancia rápida para aislar sensores comunitarios.
-     * **Motor de Búsqueda Avanzado en Atributos Dinámicos (JSON Metadata):**
-       - Permite seleccionar cualquier campo dinámico (ej: `lote`, `numero_lote`, `manzana`, `sector`, etc.) y cruzarlo con los demás filtros.
+     * **Motor de Búsqueda Avanzado — Campo / Columna (Metadata + Plantilla + Columnas de la Tabla):**
+       - El selector **Campo / Columna** está organizado en 3 grupos (`<optgroup>`) y se adapta dinámicamente al **Grupo** seleccionado:
+         1. *Metadata del Medidor:* campos dinámicos del sensor (ej: `Lote`, `Propietario`, `Email`, `Codigo Medidor`, `Manzana`, excluyendo el campo interno `schedule`).
+         2. *Campos de la Plantilla:* campos declarados en la plantilla de medición (ej: `valor`, `fecha_medicion`, `campo_foto`, campos extras de medición).
+         3. *Columnas de la Tabla:* columnas estándar (`Nombre del Sensor`, `Identificador`, `Grupo`, `Tipo de Plantilla`, `Valor (Lectura)`, `Fecha de Medición`, `Nombre de Foto`, `ID de Medición`).
+       - Soporta claves con espacios/caracteres especiales en MySQL JSON (`$."Codigo Medidor"`) y búsquedas por el valor literal `0`.
        - Operadores soportados:
          * **Coincide con alguno (Lista: ej. 100, 144):** Operador `OR`. Indispensable para buscar listas de lotes o identificadores (`100, 144, 178`). Trae todas las mediciones que pertenezcan a cualquiera de esos valores.
          * **Contiene todas las palabras en el mismo campo (AND):** Requiere que el mismo registro contenga todas las palabras especificadas. *(Atención: un sensor solo tiene un número de lote a la vez; si se busca `100, 144` con AND el resultado será vacío porque ningún medidor tiene dos lotes a la vez).*
          * **Valor exacto:** Coincidencia 100% estricta con el valor ingresado.
          * **Excluir / No contiene:** Descarta registros que contengan los términos indicados.
+     * **Selección Masiva de Todos los Registros Filtrados (estilo Gmail):**
+       - Al tildar el checkbox del encabezado de la tabla cuando hay múltiples páginas de resultados, aparece un banner interactivo que permite elegir **"Seleccionar los X registros filtrados"** (no solo los de la página visible).
+       - Al eliminar masivamente en ese modo (`delete_all_filtered: true`), el backend borra los registros que cumplen los filtros activos en bloques seguros de 500, limpiando también consumos derivados sin saturar memoria.
+     * **Tarjetas de Auditoría por Grupo y Detalle de Consumos Negativos:**
+       - Las tarjetas superiores (*Total Mediciones*, *Consumos Negativos*, *Fechas Desfasadas*) respetan el filtro de **Grupo** seleccionado.
+       - El modal de **Consumos Negativos** agrupa por sensor mostrando su **identificador (KEY)** y sus **metadatos dinámicos** (Lote, Propietario, etc.) junto con acciones rápidas (*Cambio Medidor*, *Corregir*, *Eliminar*).
      * **Traducción Semántica en Lenguaje Natural (en vivo):**
        - Debajo de los filtros se despliega un bloque de interpretación automática en lenguaje coloquial que explica exactamente qué está buscando la consulta (ej: *"Buscando mediciones del grupo San Gabriel, donde Lote sea cualquiera de: '100, 144' (trae ambos lotes), con estado 1ra Medición"*).
     - **Ordenamiento Completo y Ordenamiento Natural:**
@@ -486,10 +503,15 @@ Permite a los administradores con plan **Premium** georreferenciar sus medidores
 2. **Asistente de Carga Masiva de Fotos (`/api/measurements/bulk-upload-photos`):**
    - Disponible en el botón **Carga Masiva Fotos** de la pantalla de Mediciones.
    - Admite un archivo comprimido **.ZIP** (recomendado para miles de fotos) o una selección múltiple de imágenes **.JPG / .PNG / .WEBP**.
+   - **Envío automático por lotes (sin límite de 100 archivos):** al seleccionar muchas fotos sueltas (ej: 159 o 500 archivos), el frontend las divide automáticamente en lotes secuenciales de 15 imágenes para superar el límite PHP `max_file_uploads = 100` del servidor y consolida los contadores y resultados en un único informe final.
    - **Reglas estrictas de validación y seguridad:**
      * **Regla de 365 días (1 año de retención):** Solo se procesan y almacenan fotos pertenecientes a mediciones tomadas en los últimos 365 días. Todo archivo correspondiente a tomas más antiguas se rechaza automáticamente.
-     * **Correlación estricta con la BD:** El nombre de la imagen debe coincidir con el campo `data.foto` de una medición existente del usuario. Fotos sin correspondencia se descartan inmediatamente sin ocupar almacenamiento en disco.
-     * Las imágenes validadas se guardan en `public/measurements/` y se vinculan automáticamente al registro en la base de datos.
+     * **Correlación con la BD y Resolución en 1 Clic (`Vincular / Renombrar`):**
+       - Si el nombre de la imagen coincide con `data.foto` de una medición existente del usuario, se guarda automáticamente en `public/measurements/` y queda vinculada.
+       - Si una foto figura como **Sin Coincidencia (BD)** (`no_match`), el servidor la conserva temporalmente (en staging privado del usuario) y habilita el botón **"Vincular / Renombrar"** en la fila del panel de supervisión.
+       - Desde ese modal el usuario busca la medición destino (por sensor, identificador, fecha o nombre de foto en BD) y elige cómo empatarla en 1 clic:
+         1. **Renombrar el archivo físico en el servidor** para que adopte exactamente el nombre esperado por la tabla en BD (`keep_db_name`).
+         2. **Actualizar el nombre en la BD** para que apunte al nombre físico del archivo subido (`keep_uploaded_name`).
    - **Informe Descargable de Supervisión y Diagnóstico:**
      * Al concluir la validación, el asistente ofrece una auditoría completa de cada archivo analizado.
      * **Descarga a Excel / CSV:** Botón para exportar un archivo `.csv` (con BOM UTF-8 para apertura directa en Microsoft Excel) que lista: *Nombre de Archivo, Estado, Motivo/Diagnóstico específico, Medidor/Sensor, Identificador, Grupo, Fecha de Toma e ID de Medición*.
