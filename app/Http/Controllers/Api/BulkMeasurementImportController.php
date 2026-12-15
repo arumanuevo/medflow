@@ -474,22 +474,14 @@ public function bulkImport(Request $request)
                     $errorsForRow[] = "El valor '{$valor}' no es un número válido";
                 }
 
-                // 3. Validar y parsear fecha
+                // 3. Validar y parsear fecha (admite D/M/YYYY, DD/MM/YYYY, D-M-YYYY, YYYY-M-D, hora opcional y serial numérico de Excel)
                 $fecha = null;
                 if ($fechaStr === null || $fechaStr === '') {
                     $errorsForRow[] = 'El campo "Fecha" es obligatorio';
                 } else {
-                    try {
-                        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaStr)) {
-                            $fecha = Carbon::createFromFormat('Y-m-d', $fechaStr);
-                        } elseif (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $fechaStr)) {
-                            $fecha = Carbon::createFromFormat('d/m/Y', $fechaStr);
-                        } else {
-                            $fecha = Carbon::parse($fechaStr);
-                        }
-                        $fecha->setTime(0, 0, 0);
-                    } catch (\Exception $e) {
-                        $errorsForRow[] = "Fecha inválida: '{$fechaStr}'. Usa formato YYYY-MM-DD o DD/MM/YYYY";
+                    $fecha = $this->parseFlexibleDate((string) $fechaStr);
+                    if (!$fecha) {
+                        $errorsForRow[] = "Fecha inválida: '{$fechaStr}'. Usa formato YYYY-MM-DD o D/M/YYYY";
                     }
                 }
 
@@ -1331,6 +1323,61 @@ public function bulkImport(Request $request)
         // ✅ PERMITIR "0" como valor válido (NO usar empty)
         // NOTA: No usar !empty($value) porque empty(0) es true
         return $value;
+    }
+
+    /**
+     * Parsea fechas flexibles provenientes de Excel/CSV:
+     * - YYYY-M-D / YYYY/M/D (con o sin hora)
+     * - D/M/YYYY / D-M-YYYY / D/M/YY (1 o 2 dígitos para día y mes, con o sin hora)
+     * - Número serial de Excel (ej: 44574)
+     */
+    private function parseFlexibleDate(string $rawDate): ?Carbon
+    {
+        $str = trim($rawDate);
+        if ($str === '') {
+            return null;
+        }
+
+        // 1. Formato ISO o año primero: YYYY-M-D o YYYY/M/D (con hora opcional)
+        if (preg_match('/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/', $str, $m)) {
+            $year = (int) $m[1];
+            $month = (int) $m[2];
+            $day = (int) $m[3];
+            if (checkdate($month, $day, $year)) {
+                return Carbon::create($year, $month, $day, 0, 0, 0);
+            }
+            return null;
+        }
+
+        // 2. Formato latino D/M/YYYY, DD/MM/YYYY, D-M-YYYY o D/M/YY (con hora opcional)
+        if (preg_match('/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2,4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/', $str, $m)) {
+            $day = (int) $m[1];
+            $month = (int) $m[2];
+            $year = (int) $m[3];
+            if ($year < 100) {
+                $year += ($year >= 70 ? 1900 : 2000);
+            }
+            if (checkdate($month, $day, $year)) {
+                return Carbon::create($year, $month, $day, 0, 0, 0);
+            }
+            return null;
+        }
+
+        // 3. Número serial de Excel (días desde 1899-12-30)
+        if (is_numeric($str)) {
+            $serial = (float) $str;
+            if ($serial >= 20000 && $serial <= 90000) {
+                return Carbon::create(1899, 12, 30, 0, 0, 0)->addDays((int) floor($serial));
+            }
+            return null;
+        }
+
+        // 4. Fallback genérico
+        try {
+            return Carbon::parse($str)->setTime(0, 0, 0);
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**

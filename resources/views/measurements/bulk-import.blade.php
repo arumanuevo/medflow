@@ -1281,23 +1281,37 @@
                     recordErrors.push('El campo "Fecha" es obligatorio');
                 } else {
                     try {
+                        const rawDate = String(measurement.fecha).trim();
                         let date = null;
-                        if (measurement.fecha.match(/^\d{4}-\d{2}-\d{2}$/)) {
-                            date = new Date(measurement.fecha + 'T00:00:00');
-                        } else if (measurement.fecha.match(/^\d{2}\/\d{2}\/\d{4}$/)) {
-                            const parts = measurement.fecha.split('/');
-                            date = new Date(parts[2], parts[1] - 1, parts[0]);
+                        let m;
+                        if ((m = rawDate.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/))) {
+                            const y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+                            const candidate = new Date(y, mo - 1, d);
+                            if (candidate.getFullYear() === y && candidate.getMonth() === mo - 1 && candidate.getDate() === d) {
+                                date = candidate;
+                            }
+                        } else if ((m = rawDate.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2,4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/))) {
+                            const d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+                            let y = parseInt(m[3], 10);
+                            if (y < 100) y += (y >= 70 ? 1900 : 2000);
+                            const candidate = new Date(y, mo - 1, d);
+                            if (candidate.getFullYear() === y && candidate.getMonth() === mo - 1 && candidate.getDate() === d) {
+                                date = candidate;
+                            }
+                        } else if (/^\d+(\.\d+)?$/.test(rawDate) && parseFloat(rawDate) >= 20000 && parseFloat(rawDate) <= 90000) {
+                            date = new Date(1899, 11, 30);
+                            date.setDate(date.getDate() + Math.floor(parseFloat(rawDate)));
                         } else {
-                            date = new Date(measurement.fecha);
+                            date = new Date(rawDate);
                         }
 
-                        if (isNaN(date.getTime())) {
+                        if (!date || isNaN(date.getTime())) {
                             isValid = false;
-                            recordErrors.push('La fecha no tiene un formato válido (YYYY-MM-DD o DD/MM/YYYY)');
+                            recordErrors.push('La fecha no tiene un formato válido (YYYY-MM-DD o D/M/YYYY)');
                         }
                     } catch (e) {
                         isValid = false;
-                        recordErrors.push('La fecha no tiene un formato válido (YYYY-MM-DD o DD/MM/YYYY)');
+                        recordErrors.push('La fecha no tiene un formato válido (YYYY-MM-DD o D/M/YYYY)');
                     }
                 }
 
