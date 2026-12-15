@@ -551,14 +551,30 @@
                                         <input type="date" class="form-control form-control-sm" id="dateTo">
                                     </div>
                                     <div class="col-xl-2 col-md-4 col-sm-6">
-                                        <label for="customFieldSelect" class="form-label small fw-semibold text-muted mb-1">Campo Personalizado</label>
+                                        <label for="customFieldSelect" class="form-label small fw-semibold text-muted mb-1">Campo / Columna</label>
                                         <select class="form-select form-select-sm" id="customFieldSelect">
-                                            <option value="">-- Cualquier campo dinámico --</option>
-                                            @if(isset($availableExtraFields))
-                                                @foreach($availableExtraFields as $ef)
-                                                    <option value="{{ $ef }}">{{ ucfirst(str_replace('_', ' ', $ef)) }}</option>
-                                                @endforeach
+                                            <option value="">-- Cualquier campo (Medidor o Medición) --</option>
+                                            @if(isset($availableExtraFields) && count($availableExtraFields) > 0)
+                                                <optgroup label="Campos del Medidor (Metadata)">
+                                                    @foreach($availableExtraFields as $ef)
+                                                        <option value="meta:{{ $ef }}">{{ ucfirst(str_replace('_', ' ', $ef)) }}</option>
+                                                    @endforeach
+                                                </optgroup>
                                             @endif
+                                            @if(isset($availableTemplateFields) && count($availableTemplateFields) > 0)
+                                                <optgroup label="Campos de la Plantilla (Medición)">
+                                                    @foreach($availableTemplateFields as $tf)
+                                                        <option value="data:{{ $tf }}">{{ ucfirst(str_replace('_', ' ', $tf)) }}</option>
+                                                    @endforeach
+                                                </optgroup>
+                                            @endif
+                                            <optgroup label="Columnas de la Tabla">
+                                                <option value="col:sensor_name">Nombre del Medidor</option>
+                                                <option value="col:identifier">Identificador</option>
+                                                <option value="col:group_name">Grupo</option>
+                                                <option value="col:valor">Valor (Lectura)</option>
+                                                <option value="col:foto">Foto (Nombre de archivo)</option>
+                                            </optgroup>
                                         </select>
                                     </div>
                                     <div class="col-xl-2 col-md-4 col-sm-6">
@@ -1558,7 +1574,9 @@
                     params.custom_values = customValues;
                     params.custom_field = customField || '';
                     params.custom_operator = customOperator || 'or';
-                    const fieldLabel = customField ? customField.replace(/_/g, ' ') : 'Cualquier campo';
+                    const fieldLabel = customField
+                        ? ($('#customFieldSelect option:selected').text().trim() || customField.replace(/^(meta:|data:|col:)/, '').replace(/_/g, ' '))
+                        : 'Cualquier campo';
                     $('#activeAdvancedFiltersBadge').text(`${fieldLabel} (${customOperator.toUpperCase()}): "${customValues}"`).removeClass('d-none');
                 } else {
                     $('#activeAdvancedFiltersBadge').addClass('d-none');
@@ -1600,15 +1618,51 @@
                                 updateErrorStats(errorStats);
                             }
 
-                            // Actualizar opciones de campos dinámicos si están disponibles
-                            if (response.available_extra_fields && response.available_extra_fields.length > 0) {
+                            // Actualizar opciones agrupadas (Campos del Medidor + Plantilla + Columnas de la Tabla)
+                            if (Array.isArray(response.available_extra_fields) || Array.isArray(response.available_template_fields)) {
                                 const currentCustomField = $('#customFieldSelect').val();
-                                let extraOpts = '<option value="">-- Cualquier campo dinámico --</option>';
-                                response.available_extra_fields.forEach(f => {
-                                    const lbl = f.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
-                                    extraOpts += `<option value="${escapeHtml(f)}" ${currentCustomField === f ? 'selected' : ''}>${escapeHtml(lbl)}</option>`;
+                                const extraFields = response.available_extra_fields || [];
+                                const templateFields = response.available_template_fields || [];
+
+                                let selectHtml = '<option value="">-- Cualquier campo (Medidor o Medición) --</option>';
+
+                                if (extraFields.length > 0) {
+                                    selectHtml += '<optgroup label="Campos del Medidor (Metadata)">';
+                                    extraFields.forEach(f => {
+                                        const val = 'meta:' + f;
+                                        const lbl = f.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                                        const isSel = (currentCustomField === val || currentCustomField === f) ? 'selected' : '';
+                                        selectHtml += `<option value="${escapeHtml(val)}" ${isSel}>${escapeHtml(lbl)}</option>`;
+                                    });
+                                    selectHtml += '</optgroup>';
+                                }
+
+                                if (templateFields.length > 0) {
+                                    selectHtml += '<optgroup label="Campos de la Plantilla (Medición)">';
+                                    templateFields.forEach(f => {
+                                        const val = 'data:' + f;
+                                        const lbl = f.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                                        const isSel = currentCustomField === val ? 'selected' : '';
+                                        selectHtml += `<option value="${escapeHtml(val)}" ${isSel}>${escapeHtml(lbl)}</option>`;
+                                    });
+                                    selectHtml += '</optgroup>';
+                                }
+
+                                const baseCols = [
+                                    { val: 'col:sensor_name', lbl: 'Nombre del Medidor' },
+                                    { val: 'col:identifier', lbl: 'Identificador' },
+                                    { val: 'col:group_name', lbl: 'Grupo' },
+                                    { val: 'col:valor', lbl: 'Valor (Lectura)' },
+                                    { val: 'col:foto', lbl: 'Foto (Nombre de archivo)' }
+                                ];
+                                selectHtml += '<optgroup label="Columnas de la Tabla">';
+                                baseCols.forEach(c => {
+                                    const isSel = currentCustomField === c.val ? 'selected' : '';
+                                    selectHtml += `<option value="${c.val}" ${isSel}>${c.lbl}</option>`;
                                 });
-                                $('#customFieldSelect').html(extraOpts);
+                                selectHtml += '</optgroup>';
+
+                                $('#customFieldSelect').html(selectHtml);
                             }
 
                             const groupExtraFields = response.group_extra_fields || [];

@@ -470,8 +470,8 @@ class MeasurementService
             });
         }
 
-        // ✅ FILTRADO POTENTE EN CAMPOS DINÁMICOS / PERSONALIZADOS (METADATA)
-        // Soporta AND, OR, exacto y no contiene (ej: campo "lote" con valores "144, 178")
+        // ✅ FILTRADO POTENTE EN COLUMNAS DE TABLA, CAMPOS DEL MEDIDOR (METADATA) Y CAMPOS DE PLANTILLA (DATA)
+        // Soporta AND, OR, exacto y excluir con rutas JSON seguras ($."clave") para nombres con espacios o guiones
         if (!empty($filters['custom_values'])) {
             $customField = trim($filters['custom_field'] ?? '');
             $customOp = $filters['custom_operator'] ?? 'or'; // 'or', 'and', 'exact', 'not'
@@ -480,60 +480,181 @@ class MeasurementService
             $customTokens = array_values(array_filter(array_map('trim', explode(',', $cleanCustom)), fn($v) => $v !== ''));
 
             if (!empty($customTokens)) {
-                $query->whereHas('sensor', function ($q) use ($customField, $customTokens, $customOp) {
-                    if ($customOp === 'and') {
-                        // Cumplir con todos los tokens buscados
-                        foreach ($customTokens as $token) {
-                            $q->where(function ($q2) use ($customField, $token) {
-                                if (empty($customField) || $customField === 'any') {
-                                    $q2->where('metadata', 'LIKE', "%{$token}%");
-                                } else {
-                                    $q2->where(function ($q3) use ($customField, $token) {
-                                        $q3->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) LIKE ?", ["$.{$customField}", "%{$token}%"])
-                                           ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) = ?", ["$.{$customField}", $token]);
+                $buildJsonPath = static function (string $key): string {
+                    $escaped = str_replace(['\\', '"'], ['\\\\', '\\"'], $key);
+                    return '$."' . $escaped . '"';
+                };
+                $buildNestedJsonPath = static function (string $parent, string $key): string {
+                    $p = str_replace(['\\', '"'], ['\\\\', '\\"'], $parent);
+                    $k = str_replace(['\\', '"'], ['\\\\', '\\"'], $key);
+                    return '$."' . $p . '"."' . $k . '"';
+                };
+
+                // Helper que aplica una condición sobre un único token para el campo seleccionado
+                $applySingleToken = function ($qBuilder, string $field, string $token, bool $exact, bool $negate) use ($buildJsonPath, $buildNestedJsonPath) {
+                    $likeVal = "%{$token}%";
+
+                    // 1) Columnas base de la tabla (col:...)
+                    if (str_starts_with($field, 'col:')) {
+                        $col = substr($field, 4);
+                        if ($col === 'sensor_name' || $col === 'identifier') {
+                            $dbCol = $col === 'sensor_name' ? 'name' : 'identifier';
+                            $qBuilder->whereHas('sensor', function ($sq) use ($dbCol, $token, $likeVal, $exact, $negate) {
+                                if ($negate) {
+                                    $sq->where(function ($nq) use ($dbCol, $likeVal) {
+                                        $nq->whereNull($dbCol)->orWhere($dbCol, 'NOT LIKE', $likeVal);
                                     });
+                                } elseif ($exact) {
+                                    $sq->where($dbCol, '=', $token);
+                                } else {
+                                    $sq->where($dbCol, 'LIKE', $likeVal);
                                 }
                             });
+                            return;
                         }
-                    } elseif ($customOp === 'not') {
-                        // Excluir tokens
-                        foreach ($customTokens as $token) {
-                            $q->where(function ($q2) use ($customField, $token) {
-                                if (empty($customField) || $customField === 'any') {
-                                    $q2->where('metadata', 'NOT LIKE', "%{$token}%");
+                        if ($col === 'group_name') {
+                            $qBuilder->whereHas('sensor.group', function ($gq) use ($token, $likeVal, $exact, $negate) {
+                                if ($negate) {
+                                    $gq->where(function ($nq) use ($likeVal) {
+                                        $nq->whereNull('name')->orWhere('name', 'NOT LIKE', $likeVal);
+                                    });
+                                } elseif ($exact) {
+                                    $gq->where('name', '=', $token);
                                 } else {
-                                    $q2->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) NOT LIKE ?", ["$.{$customField}", "%{$token}%"])
-                                       ->orWhereRaw("JSON_EXTRACT(metadata, ?) IS NULL", ["$.{$customField}"]);
+                                    $gq->where('name', 'LIKE', $likeVal);
                                 }
                             });
+                            return;
                         }
-                    } elseif ($customOp === 'exact') {
-                        // Coincidencia exacta con alguno de los tokens
-                        $q->where(function ($q2) use ($customField, $customTokens) {
-                            foreach ($customTokens as $token) {
-                                if (empty($customField) || $customField === 'any') {
-                                    $q2->orWhereRaw("metadata LIKE ?", ["%\"{$token}\"%"]);
-                                } else {
-                                    $q2->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) = ?", ["$.{$customField}", $token]);
-                                }
+                        if ($col === 'valor' || $col === 'foto') {
+                            $path = $buildJsonPath($col);
+                            if ($negate) {
+                                $qBuilder->where(function ($nq) use ($path, $likeVal) {
+                                    $nq->whereRaw("JSON_EXTRACT(measurements.data, ?) IS NULL", [$path])
+                                       ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) NOT LIKE ?", [$path, $likeVal]);
+                                });
+                            } elseif ($exact) {
+                                $qBuilder->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) = ?", [$path, $token]);
+                            } else {
+                                $qBuilder->where(function ($mq) use ($path, $likeVal, $token) {
+                                    $mq->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) LIKE ?", [$path, $likeVal])
+                                       ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) = ?", [$path, $token]);
+                                });
                             }
-                        });
-                    } else {
-                        // Por defecto 'or': Coincide con cualquiera de los tokens (ej: 144 o 178)
-                        $q->where(function ($q2) use ($customField, $customTokens) {
-                            foreach ($customTokens as $token) {
-                                if (empty($customField) || $customField === 'any') {
-                                    $q2->orWhere('metadata', 'LIKE', "%{$token}%");
-                                } else {
-                                    $q2->orWhere(function ($q3) use ($customField, $token) {
-                                        $q3->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) LIKE ?", ["$.{$customField}", "%{$token}%"])
-                                           ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) = ?", ["$.{$customField}", $token]);
-                                    });
-                                }
-                            }
-                        });
+                            return;
+                        }
                     }
-                });
+
+                    // 2) Campos de la plantilla / medición (data:...)
+                    if (str_starts_with($field, 'data:')) {
+                        $dataKey = substr($field, 5);
+                        $directPath = $buildJsonPath($dataKey);
+                        $nestedPath = $buildNestedJsonPath('campos_personalizados', $dataKey);
+
+                        if ($negate) {
+                            $qBuilder->where(function ($nq) use ($directPath, $nestedPath, $likeVal) {
+                                $nq->where(function ($n1) use ($directPath, $likeVal) {
+                                    $n1->whereRaw("JSON_EXTRACT(measurements.data, ?) IS NULL", [$directPath])
+                                       ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) NOT LIKE ?", [$directPath, $likeVal]);
+                                })->where(function ($n2) use ($nestedPath, $likeVal) {
+                                    $n2->whereRaw("JSON_EXTRACT(measurements.data, ?) IS NULL", [$nestedPath])
+                                       ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) NOT LIKE ?", [$nestedPath, $likeVal]);
+                                });
+                            });
+                        } elseif ($exact) {
+                            $qBuilder->where(function ($eq) use ($directPath, $nestedPath, $token) {
+                                $eq->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) = ?", [$directPath, $token])
+                                   ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) = ?", [$nestedPath, $token]);
+                            });
+                        } else {
+                            $qBuilder->where(function ($mq) use ($directPath, $nestedPath, $likeVal, $token) {
+                                $mq->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) LIKE ?", [$directPath, $likeVal])
+                                   ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) = ?", [$directPath, $token])
+                                   ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) LIKE ?", [$nestedPath, $likeVal])
+                                   ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(measurements.data, ?)) = ?", [$nestedPath, $token]);
+                            });
+                        }
+                        return;
+                    }
+
+                    // 3) Cualquier campo (busca en sensors.metadata Y en measurements.data)
+                    if ($field === '' || $field === 'any') {
+                        if ($negate) {
+                            $qBuilder->where(function ($nq) use ($likeVal) {
+                                $nq->where(function ($d) use ($likeVal) {
+                                    $d->whereNull('measurements.data')->orWhere('measurements.data', 'NOT LIKE', $likeVal);
+                                })->whereHas('sensor', function ($sq) use ($likeVal) {
+                                    $sq->whereNull('metadata')->orWhere('metadata', 'NOT LIKE', $likeVal);
+                                });
+                            });
+                        } elseif ($exact) {
+                            $exactJson = "%\"{$token}\"%";
+                            $qBuilder->where(function ($eq) use ($exactJson) {
+                                $eq->whereRaw("measurements.data LIKE ?", [$exactJson])
+                                   ->orWhereHas('sensor', function ($sq) use ($exactJson) {
+                                       $sq->whereRaw("metadata LIKE ?", [$exactJson]);
+                                   });
+                            });
+                        } else {
+                            $qBuilder->where(function ($mq) use ($likeVal) {
+                                $mq->where('measurements.data', 'LIKE', $likeVal)
+                                   ->orWhereHas('sensor', function ($sq) use ($likeVal) {
+                                       $sq->where('metadata', 'LIKE', $likeVal)
+                                          ->orWhere('name', 'LIKE', $likeVal)
+                                          ->orWhere('identifier', 'LIKE', $likeVal);
+                                   });
+                            });
+                        }
+                        return;
+                    }
+
+                    // 4) Campo específico del Medidor (sensors.metadata, con prefijo opcional meta:)
+                    $metaKey = str_starts_with($field, 'meta:') ? substr($field, 5) : $field;
+                    $metaPath = $buildJsonPath($metaKey);
+
+                    $qBuilder->whereHas('sensor', function ($sq) use ($metaPath, $token, $likeVal, $exact, $negate) {
+                        if ($negate) {
+                            $sq->where(function ($nq) use ($metaPath, $likeVal) {
+                                $nq->whereRaw("JSON_EXTRACT(metadata, ?) IS NULL", [$metaPath])
+                                   ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) NOT LIKE ?", [$metaPath, $likeVal]);
+                            });
+                        } elseif ($exact) {
+                            $sq->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) = ?", [$metaPath, $token]);
+                        } else {
+                            $sq->where(function ($mq) use ($metaPath, $likeVal, $token) {
+                                $mq->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) LIKE ?", [$metaPath, $likeVal])
+                                   ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)) = ?", [$metaPath, $token]);
+                            });
+                        }
+                    });
+                };
+
+                if ($customOp === 'and') {
+                    foreach ($customTokens as $token) {
+                        $applySingleToken($query, $customField, $token, false, false);
+                    }
+                } elseif ($customOp === 'not') {
+                    foreach ($customTokens as $token) {
+                        $applySingleToken($query, $customField, $token, false, true);
+                    }
+                } elseif ($customOp === 'exact') {
+                    $query->where(function ($outer) use ($customTokens, $customField, $applySingleToken) {
+                        foreach ($customTokens as $token) {
+                            $outer->orWhere(function ($inner) use ($customField, $token, $applySingleToken) {
+                                $applySingleToken($inner, $customField, $token, true, false);
+                            });
+                        }
+                    });
+                } else {
+                    // Por defecto 'or': coincide con cualquiera de los tokens (ej: 144 o 178)
+                    $query->where(function ($outer) use ($customTokens, $customField, $applySingleToken) {
+                        foreach ($customTokens as $token) {
+                            $outer->orWhere(function ($inner) use ($customField, $token, $applySingleToken) {
+                                $applySingleToken($inner, $customField, $token, false, false);
+                            });
+                        }
+                    });
+                }
             }
         }
 
@@ -562,15 +683,17 @@ class MeasurementService
         } elseif ($sortField === 'measured_at') {
             $query->orderBy('measurements.measured_at', $direction);
         } elseif (str_starts_with($sortField, 'extra:') || str_starts_with($sortField, 'dyn:')) {
-            // Ordenamiento natural para campos dinámicos (números de lote ordenados numéricamente y alfanuméricamente)
+            // Ordenamiento natural para campos dinámicos con ruta JSON segura
             $extraKey = preg_replace('/^(extra:|dyn:)/', '', $sortField);
+            $safePath = '$."' . str_replace(['\\', '"', "'"], ['\\\\', '\\"', "\\'"], $extraKey) . '"';
             $query->join('sensors', 'sensors.id', '=', 'measurements.sensor_id')
-                  ->orderByRaw("(JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '$.{$extraKey}')) + 0) {$direction}, JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '$.{$extraKey}')) {$direction}")
+                  ->orderByRaw("(JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '{$safePath}')) + 0) {$direction}, JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '{$safePath}')) {$direction}")
                   ->orderBy('measurements.measured_at', 'desc');
         } else {
-            // Fallback genérico: si coincide con columna directa o campo dinámico
+            // Fallback genérico: campo dinámico con ruta JSON segura
+            $safePath = '$."' . str_replace(['\\', '"', "'"], ['\\\\', '\\"', "\\'"], $sortField) . '"';
             $query->join('sensors', 'sensors.id', '=', 'measurements.sensor_id')
-                  ->orderByRaw("(JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '$.{$sortField}')) + 0) {$direction}, JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '$.{$sortField}')) {$direction}")
+                  ->orderByRaw("(JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '{$safePath}')) + 0) {$direction}, JSON_UNQUOTE(JSON_EXTRACT(sensors.metadata, '{$safePath}')) {$direction}")
                   ->orderBy('measurements.measured_at', 'desc');
         }
 

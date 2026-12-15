@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Api;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use App\Models\Measurement;
 use App\Models\Sensor;
@@ -77,7 +78,8 @@ class MeasurementController extends Controller
 
         $measurements->setCollection($measurementsWithData);
 
-        // Extraer campos personalizados de los sensores del grupo si hay filtro activo por grupo
+        // Extraer campos personalizados de los sensores del grupo si hay filtro activo por grupo (excluyendo claves internas)
+        $internalMetaKeys = ['schedule'];
         $groupExtraFields = [];
         if ($request->filled('group_id')) {
             $sensorsInGroup = Sensor::where('group_id', $request->group_id)->get(['id', 'metadata']);
@@ -85,32 +87,76 @@ class MeasurementController extends Controller
             foreach ($sensorsInGroup as $s) {
                 $meta = is_array($s->metadata) ? $s->metadata : json_decode($s->metadata, true);
                 if (!empty($meta) && is_array($meta)) {
-                    foreach (array_keys($meta) as $k) {
+                    foreach ($meta as $k => $v) {
+                        if (in_array($k, $internalMetaKeys, true) || is_array($v) || is_object($v)) {
+                            continue;
+                        }
                         $keysSet[$k] = true;
                     }
                 }
             }
             $groupExtraFields = array_keys($keysSet);
+            sort($groupExtraFields);
         }
 
-        // Extraer campos dinámicos globales para el selector avanzado
+        // Extraer campos dinámicos de medidores (contextualizados al grupo si hay filtro de grupo)
         $allExtraKeys = [];
-        $sampleSensors = Sensor::whereHas('group', function ($q) use ($user) {
-            $q->where('user_id', $user->id)
-                ->orWhereHas('sharedAccess', function ($q2) use ($user) {
-                    $q2->where('shared_with', $user->id);
-                });
-        })->get(['metadata']);
+        $sampleSensorsQuery = Sensor::whereHas('group', function ($q) use ($user) {
+            if (!$user->hasRole('admin') && !$user->hasRole('superadmin')) {
+                $q->where('user_id', $user->id)
+                    ->orWhereHas('sharedAccess', function ($q2) use ($user) {
+                        $q2->where('shared_with', $user->id);
+                    });
+            }
+        });
+        if ($request->filled('group_id')) {
+            $sampleSensorsQuery->where('group_id', $request->group_id);
+        }
+        $sampleSensors = $sampleSensorsQuery->get(['metadata']);
         foreach ($sampleSensors as $s) {
             $meta = is_array($s->metadata) ? $s->metadata : json_decode($s->metadata, true);
             if (!empty($meta) && is_array($meta)) {
-                foreach (array_keys($meta) as $k) {
+                foreach ($meta as $k => $v) {
+                    if (in_array($k, $internalMetaKeys, true) || is_array($v) || is_object($v)) {
+                        continue;
+                    }
                     $allExtraKeys[$k] = true;
                 }
             }
         }
         $availableExtraFields = array_keys($allExtraKeys);
         sort($availableExtraFields);
+
+        // Extraer campos de la(s) plantilla(s) aplicable(s) al grupo o al usuario
+        $templateFieldsSet = [];
+        $groupsQuery = \App\Models\SensorGroup::with('template');
+        if ($request->filled('group_id')) {
+            $groupsQuery->where('id', $request->group_id);
+        } elseif (!$user->hasRole('admin') && !$user->hasRole('superadmin')) {
+            $groupsQuery->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                    ->orWhereHas('sharedAccess', function ($q2) use ($user) {
+                        $q2->where('shared_with', $user->id);
+                    });
+            });
+        }
+        if ($request->filled('template_id')) {
+            $groupsQuery->where('template_id', $request->template_id);
+        }
+        foreach ($groupsQuery->get() as $g) {
+            $schema = $g->template->schema ?? null;
+            if (is_array($schema) && !empty($schema['campos']) && is_array($schema['campos'])) {
+                foreach ($schema['campos'] as $campo) {
+                    $cName = isset($campo['nombre']) ? trim((string) $campo['nombre']) : '';
+                    if ($cName !== '' && !in_array(strtolower($cName), ['foto', 'tipo'], true)) {
+                        $templateFieldsSet[$cName] = true;
+                    }
+                }
+            }
+        }
+        $templateFieldsSet['observaciones'] = true;
+        $availableTemplateFields = array_keys($templateFieldsSet);
+        sort($availableTemplateFields);
 
         // Formatear la respuesta
         return response()->json([
@@ -120,6 +166,7 @@ class MeasurementController extends Controller
             'error_stats' => $errorStats,
             'group_extra_fields' => $groupExtraFields,
             'available_extra_fields' => $availableExtraFields,
+            'available_template_fields' => $availableTemplateFields,
             'meta' => [
                 'current_page' => $measurements->currentPage(),
                 'from' => $measurements->firstItem(),
@@ -610,6 +657,9 @@ class MeasurementController extends Controller
         $measurement->update($updateData);
 
         Cache::forget("user_{$user->id}_error_stats");
+        if ($measurement->sensor && $measurement->sensor->group_id) {
+            Cache::forget("user_{$user->id}_error_stats_group_{$measurement->sensor->group_id}");
+        }
 
         return response()->json([
             'success' => true,
@@ -693,9 +743,32 @@ class MeasurementController extends Controller
             ], 403);
         }
 
+        $groupId = $measurement->sensor ? $measurement->sensor->group_id : null;
+
+        // Limpiar referencias dependientes en tablas de consumos si existen para evitar errores FK
+        try {
+            DB::table('consumptions')
+                ->where('start_measurement_id', $measurement->id)
+                ->orWhere('end_measurement_id', $measurement->id)
+                ->delete();
+        } catch (\Throwable $e) {
+            // Ignorar si la tabla o columnas no existen
+        }
+        try {
+            DB::table('consumption_calculations')
+                ->where('start_measurement_id', $measurement->id)
+                ->orWhere('end_measurement_id', $measurement->id)
+                ->delete();
+        } catch (\Throwable $e) {
+            // Ignorar si la tabla o columnas no existen
+        }
+
         $measurement->delete();
 
         Cache::forget("user_{$user->id}_error_stats");
+        if ($groupId) {
+            Cache::forget("user_{$user->id}_error_stats_group_{$groupId}");
+        }
 
         return response()->json([
             'success' => true,
@@ -1148,6 +1221,9 @@ class MeasurementController extends Controller
         $measurement->save();
 
         Cache::forget("user_{$user->id}_error_stats");
+        if ($measurement->sensor && $measurement->sensor->group_id) {
+            Cache::forget("user_{$user->id}_error_stats_group_{$measurement->sensor->group_id}");
+        }
 
         return response()->json([
             'success' => true,
@@ -1734,6 +1810,18 @@ class MeasurementController extends Controller
 
             $deletedCount = 0;
             foreach (array_chunk($authorizedIds, 500) as $chunk) {
+                try {
+                    DB::table('consumptions')
+                        ->whereIn('start_measurement_id', $chunk)
+                        ->orWhereIn('end_measurement_id', $chunk)
+                        ->delete();
+                } catch (\Throwable $e) {}
+                try {
+                    DB::table('consumption_calculations')
+                        ->whereIn('start_measurement_id', $chunk)
+                        ->orWhereIn('end_measurement_id', $chunk)
+                        ->delete();
+                } catch (\Throwable $e) {}
                 $deletedCount += Measurement::whereIn('id', $chunk)->delete();
             }
 
@@ -1788,6 +1876,18 @@ class MeasurementController extends Controller
                 if ($sensor && $sensor->group_id) {
                     $affectedGroupIds[$sensor->group_id] = true;
                 }
+                try {
+                    DB::table('consumptions')
+                        ->where('start_measurement_id', $measurement->id)
+                        ->orWhere('end_measurement_id', $measurement->id)
+                        ->delete();
+                } catch (\Throwable $e) {}
+                try {
+                    DB::table('consumption_calculations')
+                        ->where('start_measurement_id', $measurement->id)
+                        ->orWhere('end_measurement_id', $measurement->id)
+                        ->delete();
+                } catch (\Throwable $e) {}
                 $measurement->delete();
                 $deletedCount++;
             } else {

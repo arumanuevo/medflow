@@ -39,7 +39,10 @@ class MeasurementViewController extends Controller
         foreach ($sensors as $sensor) {
             $meta = is_array($sensor->metadata) ? $sensor->metadata : json_decode($sensor->metadata, true);
             if (!empty($meta) && is_array($meta)) {
-                foreach (array_keys($meta) as $k) {
+                foreach ($meta as $k => $v) {
+                    if ($k === 'schedule' || is_array($v) || is_object($v)) {
+                        continue;
+                    }
                     $availableExtraFields[$k] = true;
                 }
             }
@@ -49,6 +52,22 @@ class MeasurementViewController extends Controller
 
         $templates = \App\Models\Template::orderBy('name')->get();
 
+        $availableTemplateFields = [];
+        foreach ($groups->load('template') as $g) {
+            $schema = $g->template->schema ?? null;
+            if (is_array($schema) && !empty($schema['campos']) && is_array($schema['campos'])) {
+                foreach ($schema['campos'] as $campo) {
+                    $cName = isset($campo['nombre']) ? trim((string) $campo['nombre']) : '';
+                    if ($cName !== '' && !in_array(strtolower($cName), ['foto', 'tipo'], true)) {
+                        $availableTemplateFields[$cName] = true;
+                    }
+                }
+            }
+        }
+        $availableTemplateFields['observaciones'] = true;
+        $availableTemplateFields = array_keys($availableTemplateFields);
+        sort($availableTemplateFields);
+
         $canImportMeasurements = false;
         try {
             $gate = new \App\Services\Subscription\SubscriptionGate($user);
@@ -57,7 +76,14 @@ class MeasurementViewController extends Controller
             $canImportMeasurements = false;
         }
 
-        return view('measurements.index', compact('sensors', 'groups', 'availableExtraFields', 'templates', 'canImportMeasurements'));
+        return view('measurements.index', compact(
+            'sensors',
+            'groups',
+            'availableExtraFields',
+            'availableTemplateFields',
+            'templates',
+            'canImportMeasurements'
+        ));
     }
 
     /**
