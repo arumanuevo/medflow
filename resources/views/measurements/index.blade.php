@@ -619,6 +619,12 @@
                             </div>
                         </div>
 
+                        <!-- Banner estilo Gmail para seleccionar TODOS los registros filtrados -->
+                        <div id="selectAllFilteredBanner" class="alert alert-warning border-warning d-none align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-2 mx-2" style="font-size: 0.85rem;">
+                            <div id="selectAllFilteredText"></div>
+                            <button type="button" class="btn btn-sm btn-warning fw-bold text-dark" id="btnToggleSelectAllFiltered"></button>
+                        </div>
+
                         <!-- Tabla de Mediciones -->
                         <div class="measurement-table-wrapper table-responsive p-2">
                             <table class="table table-bordered table-striped table-hover mb-0" id="measurementsTable">
@@ -1369,6 +1375,9 @@
             let filterOnlyCommunity = false;
             let currentSortField = 'measured_at';
             let currentSortDirection = 'desc';
+            let totalFilteredRecords = 0;
+            let selectAllFilteredMode = false;
+            let lastFilterParams = {};
 
             // Helpers para interpretación semántica en lenguaje natural
             function escapeHtml(text) {
@@ -1555,6 +1564,14 @@
                     $('#activeAdvancedFiltersBadge').addClass('d-none');
                 }
 
+                // Guardar copia limpia de los filtros activos (sin paginación) para acciones masivas sobre todos los filtrados
+                lastFilterParams = Object.assign({}, params);
+                delete lastFilterParams.page;
+                delete lastFilterParams.per_page;
+                delete lastFilterParams.sort_field;
+                delete lastFilterParams.sort_direction;
+                selectAllFilteredMode = false;
+
                 updateSemanticQueryTranslation();
 
                 $.ajax({
@@ -1595,11 +1612,15 @@
                             }
 
                             const groupExtraFields = response.group_extra_fields || [];
+                            totalFilteredRecords = (response.meta && typeof response.meta.total === 'number')
+                                ? response.meta.total
+                                : (Array.isArray(response.data) ? response.data.length : 0);
                             renderTableHeaders(groupExtraFields);
                             renderMeasurements(response.data, groupExtraFields);
                             renderPagination(response.meta);
 
                             // Restablecer checkboxes al cargar nueva tabla
+                            selectAllFilteredMode = false;
                             $('#selectAllMeasurements').prop('checked', false);
                             updateBulkActionsVisibility();
                         } else {
@@ -1766,6 +1787,7 @@
                 // Reasociar eventos de ordenamiento y selección general
                 $('#selectAllMeasurements').off('change').on('change', function () {
                     const isChecked = $(this).prop('checked');
+                    selectAllFilteredMode = false;
                     $('.measurement-checkbox').prop('checked', isChecked);
                     updateBulkActionsVisibility();
                 });
@@ -2713,7 +2735,7 @@
             // LÓGICA DE ELIMINACIÓN MASIVA
             // ==========================================
 
-            // Función para actualizar visibilidad de la barra
+            // Función para actualizar visibilidad de la barra y el banner de "todos los filtrados"
             function updateBulkActionsVisibility() {
                 const checkedCount = $('.measurement-checkbox:checked').length;
                 const totalCount = $('.measurement-checkbox').length;
@@ -2722,72 +2744,120 @@
                     $('#selectAllMeasurements').prop('checked', true);
                     $('#selectAllMeasurements').prop('indeterminate', false);
                 } else if (checkedCount > 0) {
+                    selectAllFilteredMode = false;
                     $('#selectAllMeasurements').prop('checked', false);
                     $('#selectAllMeasurements').prop('indeterminate', true);
                 } else {
+                    selectAllFilteredMode = false;
                     $('#selectAllMeasurements').prop('checked', false);
                     $('#selectAllMeasurements').prop('indeterminate', false);
                 }
 
+                // Mostrar banner de selección total filtrada si marcó toda la página y hay más registros filtrados
+                if (totalCount > 0 && checkedCount === totalCount && totalFilteredRecords > totalCount) {
+                    if (selectAllFilteredMode) {
+                        $('#selectAllFilteredText').html(
+                            `<i class="bi bi-check-circle-fill text-success me-1"></i> Están seleccionados <strong>TODOS los ${totalFilteredRecords.toLocaleString('es-ES')} registros filtrados</strong> en todas las páginas.`
+                        );
+                        $('#btnToggleSelectAllFiltered')
+                            .removeClass('btn-warning text-dark')
+                            .addClass('btn-outline-secondary')
+                            .text(`Seleccionar solo los ${totalCount} de esta página`);
+                    } else {
+                        $('#selectAllFilteredText').html(
+                            `<i class="bi bi-info-circle-fill text-warning me-1"></i> Se seleccionaron los <strong>${totalCount}</strong> registros visibles en esta página.`
+                        );
+                        $('#btnToggleSelectAllFiltered')
+                            .removeClass('btn-outline-secondary')
+                            .addClass('btn-warning text-dark')
+                            .html(`<i class="bi bi-check2-all me-1"></i> Seleccionar los ${totalFilteredRecords.toLocaleString('es-ES')} registros filtrados`);
+                    }
+                    $('#selectAllFilteredBanner').removeClass('d-none').addClass('d-flex');
+                } else {
+                    $('#selectAllFilteredBanner').removeClass('d-flex').addClass('d-none');
+                }
+
                 if (checkedCount > 0) {
-                    $('#selectedCount').text(`${checkedCount} seleccionado${checkedCount !== 1 ? 's' : ''}`);
+                    if (selectAllFilteredMode) {
+                        $('#selectedCount').html(`<span class="text-danger">${totalFilteredRecords.toLocaleString('es-ES')} seleccionados (todos los filtrados)</span>`);
+                    } else {
+                        $('#selectedCount').text(`${checkedCount} seleccionado${checkedCount !== 1 ? 's' : ''}`);
+                    }
                     $('#bulkActionsBar').fadeIn(200);
                 } else {
                     $('#bulkActionsBar').fadeOut(200);
                 }
             }
 
+            // Alternar entre "solo esta página" y "todos los registros filtrados"
+            $('#btnToggleSelectAllFiltered').on('click', function () {
+                selectAllFilteredMode = !selectAllFilteredMode;
+                updateBulkActionsVisibility();
+            });
+
             // Seleccionar/Deseleccionar todos
             $('#selectAllMeasurements').on('change', function () {
                 const isChecked = $(this).prop('checked');
+                selectAllFilteredMode = false;
                 $('.measurement-checkbox').prop('checked', isChecked);
                 updateBulkActionsVisibility();
             });
 
             // Cambio en checkbox individual (delegado a body porque se generan dinámicamente)
             $('#measurementsTableBody').on('change', '.measurement-checkbox', function () {
+                selectAllFilteredMode = false;
                 updateBulkActionsVisibility();
             });
 
             // Botón ocultar acciones
             $('#btnHideBulkActions').click(function () {
+                selectAllFilteredMode = false;
                 $('.measurement-checkbox').prop('checked', false);
                 updateBulkActionsVisibility();
             });
 
-            // Botón eliminar selección
+            // Botón eliminar selección (soporta selección de página O todos los registros filtrados)
             $('#btnBulkDelete').click(function () {
                 const selectedIds = [];
                 $('.measurement-checkbox:checked').each(function () {
                     selectedIds.push($(this).val());
                 });
 
-                if (selectedIds.length === 0) return;
+                if (!selectAllFilteredMode && selectedIds.length === 0) return;
 
-                if (confirm(`¿Está seguro que desea eliminar ${selectedIds.length} mediciones seleccionadas?\nEsta acción no se puede deshacer.`)) {
-                    // Deshabilitar botón mientras carga
+                const countToDelete = selectAllFilteredMode ? totalFilteredRecords : selectedIds.length;
+                const confirmMsg = selectAllFilteredMode
+                    ? `⚠️ ATENCIÓN: Está a punto de eliminar TODOS los ${countToDelete.toLocaleString('es-ES')} registros que coinciden con el filtro actual.\n\nEsta acción no se puede deshacer. ¿Desea continuar?`
+                    : `¿Está seguro que desea eliminar ${countToDelete} medición(es) seleccionada(s)?\nEsta acción no se puede deshacer.`;
+
+                if (confirm(confirmMsg)) {
                     const btn = $(this);
                     const originalHtml = btn.html();
                     btn.html('<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Eliminando...').prop('disabled', true);
 
+                    const payload = selectAllFilteredMode
+                        ? { delete_all_filtered: true, filters: lastFilterParams }
+                        : { measurement_ids: selectedIds };
+
                     $.ajax({
                         url: '/api/measurements/bulk-delete',
                         type: 'POST',
-                        data: JSON.stringify({ measurement_ids: selectedIds }),
+                        data: JSON.stringify(payload),
                         contentType: 'application/json',
                         headers: {
                             'Authorization': 'Bearer ' + localStorage.getItem('token'),
                             'Accept': 'application/json'
                         },
                         success: function (response) {
+                            btn.html(originalHtml).prop('disabled', false);
                             if (response.success) {
-                                // Mostrar alerta estilizada pero sencilla (simulada con alert por ahora o si tienes un toast system usarlo)
+                                selectAllFilteredMode = false;
                                 alert(response.message);
+                                currentPage = 1;
                                 loadMeasurements();
                                 $('#bulkActionsBar').fadeOut();
                             } else {
                                 alert('Error: ' + (response.message || 'No se pudieron eliminar las mediciones'));
-                                btn.html(originalHtml).prop('disabled', false);
                             }
                         },
                         error: function (xhr) {
@@ -3021,6 +3091,18 @@
             });
 
             $('#btnBulkExportExcel').click(function () {
+                if (selectAllFilteredMode) {
+                    const exportParams = Object.assign({}, lastFilterParams, {
+                        sort_field: currentSortField,
+                        sort_direction: currentSortDirection
+                    });
+                    Object.keys(exportParams).forEach(k => {
+                        if (!exportParams[k]) delete exportParams[k];
+                    });
+                    window.location.href = '/mediciones/export?' + new URLSearchParams(exportParams).toString();
+                    return;
+                }
+
                 const selectedIds = [];
                 $('.measurement-checkbox:checked').each(function () {
                     selectedIds.push($(this).val());

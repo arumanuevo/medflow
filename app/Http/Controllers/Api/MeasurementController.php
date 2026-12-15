@@ -1664,7 +1664,93 @@ class MeasurementController extends Controller
      */
     public function bulkDelete(Request $request)
     {
+        @set_time_limit(300);
         $user = $request->user();
+
+        $deleteAllFiltered = $request->boolean('delete_all_filtered', false);
+
+        if ($deleteAllFiltered) {
+            $filters = $request->input('filters', []);
+            if (!is_array($filters)) {
+                $filters = [];
+            }
+
+            // Construir exactamente la misma consulta filtrada que index()
+            $query = $this->measurementService->buildMeasurementQuery($user, $filters);
+
+            if (!empty($filters['error_type'])) {
+                $matchingIds = $this->measurementService->getMeasurementIdsByErrorType(
+                    $user,
+                    $filters['error_type'],
+                    $filters['group_id'] ?? null
+                );
+                if (empty($matchingIds)) {
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'No se encontraron mediciones que coincidan con el filtro.',
+                        'deleted_count' => 0,
+                        'unauthorized_count' => 0
+                    ]);
+                }
+                $query->whereIn('measurements.id', $matchingIds);
+            }
+
+            // Recolectar IDs únicos y grupos afectados para limpiar caché
+            $rows = $query->reorder()->select('measurements.id', 'measurements.sensor_id')->distinct()->get();
+            if ($rows->isEmpty()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'No se encontraron mediciones que coincidan con el filtro.',
+                    'deleted_count' => 0,
+                    'unauthorized_count' => 0
+                ]);
+            }
+
+            $sensorIds = $rows->pluck('sensor_id')->unique()->values();
+            $sensors = Sensor::with('group')->whereIn('id', $sensorIds)->get()->keyBy('id');
+
+            $authorizedIds = [];
+            $affectedGroupIds = [];
+            $unauthorizedCount = 0;
+
+            foreach ($rows as $row) {
+                $sensor = $sensors->get($row->sensor_id);
+                $canDelete = $user->hasRole('admin') ||
+                    ($sensor && $sensor->group && $sensor->group->user_id === $user->id);
+
+                if (!$canDelete && $sensor) {
+                    $canDelete = $this->measurementService->canAccessSensor($user, $sensor);
+                }
+
+                if ($canDelete) {
+                    $authorizedIds[] = $row->id;
+                    if ($sensor && $sensor->group_id) {
+                        $affectedGroupIds[$sensor->group_id] = true;
+                    }
+                } else {
+                    $unauthorizedCount++;
+                }
+            }
+
+            $deletedCount = 0;
+            foreach (array_chunk($authorizedIds, 500) as $chunk) {
+                $deletedCount += Measurement::whereIn('id', $chunk)->delete();
+            }
+
+            if ($deletedCount > 0) {
+                Cache::forget("user_{$user->id}_error_stats");
+                foreach (array_keys($affectedGroupIds) as $gId) {
+                    Cache::forget("user_{$user->id}_error_stats_group_{$gId}");
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => "Se eliminaron {$deletedCount} mediciones filtradas correctamente.",
+                'deleted_count' => $deletedCount,
+                'unauthorized_count' => $unauthorizedCount
+            ]);
+        }
 
         $validator = Validator::make($request->all(), [
             'measurement_ids' => 'required|array',
@@ -1684,6 +1770,7 @@ class MeasurementController extends Controller
 
         $deletedCount = 0;
         $unauthorizedCount = 0;
+        $affectedGroupIds = [];
 
         foreach ($measurements as $measurement) {
             /** @var \App\Models\Measurement $measurement */
@@ -1698,6 +1785,9 @@ class MeasurementController extends Controller
             }
 
             if ($canDelete) {
+                if ($sensor && $sensor->group_id) {
+                    $affectedGroupIds[$sensor->group_id] = true;
+                }
                 $measurement->delete();
                 $deletedCount++;
             } else {
@@ -1707,6 +1797,9 @@ class MeasurementController extends Controller
 
         if ($deletedCount > 0) {
             Cache::forget("user_{$user->id}_error_stats");
+            foreach (array_keys($affectedGroupIds) as $gId) {
+                Cache::forget("user_{$user->id}_error_stats_group_{$gId}");
+            }
         }
 
         return response()->json([
