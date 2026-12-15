@@ -1030,8 +1030,8 @@ class MeasurementController extends Controller
                 $consumption = null;
                 $difference = null;
                 if ($previous) {
-                    $consumption = (float) $currVal - (float) $prevVal;
-                    $diffDays = Carbon::parse($current->measured_at)->diffInDays(Carbon::parse($previous->measured_at));
+                    $consumption = round((float) $currVal - (float) $prevVal, 2);
+                    $diffDays = (int) round(Carbon::parse($previous->measured_at)->diffInDays(Carbon::parse($current->measured_at)));
                     $difference = [
                         'value' => $consumption,
                         'days' => $diffDays
@@ -1040,10 +1040,25 @@ class MeasurementController extends Controller
 
                 $errorMessage = $this->measurementService->getErrorMessage($errorType, $current, $previous, $mainField);
 
+                $rawMeta = is_array($sensor->metadata ?? null)
+                    ? $sensor->metadata
+                    : (is_string($sensor->metadata ?? null) ? (json_decode($sensor->metadata, true) ?: []) : []);
+                $cleanMeta = [];
+                foreach ($rawMeta as $mKey => $mVal) {
+                    if ($mKey === 'schedule' || is_array($mVal) || is_object($mVal)) {
+                        continue;
+                    }
+                    $strVal = trim((string) $mVal);
+                    if ($strVal !== '') {
+                        $cleanMeta[$mKey] = $strVal;
+                    }
+                }
+
                 $detail = [
                     'sensor_id' => $current->sensor_id,
                     'sensor_name' => $sensor->name ?? 'Sensor #' . $current->sensor_id,
                     'sensor_identifier' => $sensor->identifier ?? 'N/A',
+                    'sensor_metadata' => $cleanMeta,
                     'group_name' => $sensor->group->name ?? 'Sin grupo',
                     'current_measurement' => [
                         'id' => $current->id,

@@ -2102,9 +2102,13 @@
             // Función para mostrar el modal de detalles de error por tipo
             function showErrorDetailsModal(errorType) {
                 currentErrorType = errorType;
+                const selectedGroupId = $('#groupFilter').val() || '';
+                const detailsUrl = selectedGroupId
+                    ? `/api/measurements/errors/${errorType}/details?group_id=${encodeURIComponent(selectedGroupId)}`
+                    : `/api/measurements/errors/${errorType}/details`;
 
                 $.ajax({
-                    url: `/api/measurements/errors/${errorType}/details`,
+                    url: detailsUrl,
                     type: 'GET',
                     headers: {
                         'Authorization': 'Bearer ' + localStorage.getItem('token'),
@@ -2171,7 +2175,7 @@
 
                 const groupedBySensor = {};
                 errorDetails.forEach(detail => {
-                    const sensorKey = `${detail.sensor_id}-${detail.sensor_name}`;
+                    const sensorKey = `sensor-${detail.sensor_id}`;
                     if (!groupedBySensor[sensorKey]) {
                         groupedBySensor[sensorKey] = [];
                     }
@@ -2183,22 +2187,40 @@
                     const sensorName = sensorDetail.sensor_name;
                     const sensorIdentifier = sensorDetail.sensor_identifier || '';
                     const groupName = sensorDetail.group_name;
+                    const sensorMeta = sensorDetail.sensor_metadata && typeof sensorDetail.sensor_metadata === 'object'
+                        ? sensorDetail.sensor_metadata
+                        : {};
+
+                    // Badges de campos dinámicos (ej: Lote, Propietario, Manzana, etc.)
+                    const metaEntries = Object.entries(sensorMeta).filter(([k, v]) => v !== null && String(v).trim() !== '');
+                    const headerMetaBadges = metaEntries.map(([k, v]) => {
+                        const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                        return `<span class="badge bg-info-subtle text-dark border border-info-subtle ms-1"><i class="bi bi-tag-fill text-info me-1" style="font-size:0.65rem;"></i>${escapeHtml(label)}: <strong>${escapeHtml(String(v))}</strong></span>`;
+                    }).join('');
+                    const rowMetaBadges = metaEntries.map(([k, v]) => {
+                        const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                        return `<span class="badge bg-light text-dark border me-1 mb-1" style="font-size:0.7rem;">${escapeHtml(label)}: <strong>${escapeHtml(String(v))}</strong></span>`;
+                    }).join('');
 
                     html += `
                                                                                             <div class="accordion-item">
                                                                                                 <h2 class="accordion-header" id="heading-${sensorKey}">
-                                                                                                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapse-${sensorKey}" aria-expanded="false" aria-controls="collapse-${sensorKey}">
-                                                                                                        <strong>${sensorName}</strong> ${sensorIdentifier ? `(#${sensorIdentifier})` : ''} - Grupo: ${groupName}
-                                                                                                        <span class="badge bg-warning ms-2">${details.length} registros</span>
+                                                                                                    <button class="accordion-button collapsed d-flex flex-wrap align-items-center gap-1" type="button" data-bs-toggle="collapse" data-bs-target="#collapse-${sensorKey}" aria-expanded="false" aria-controls="collapse-${sensorKey}">
+                                                                                                        <strong>${escapeHtml(sensorName)}</strong>
+                                                                                                        ${sensorIdentifier ? `<span class="badge bg-dark text-white ms-1"><i class="bi bi-key-fill text-warning me-1"></i>${escapeHtml(sensorIdentifier)}</span>` : ''}
+                                                                                                        ${headerMetaBadges}
+                                                                                                        <span class="text-muted small ms-1">&bull; Grupo: ${escapeHtml(groupName)}</span>
+                                                                                                        <span class="badge bg-warning text-dark ms-auto me-2">${details.length} registro(s)</span>
                                                                                                     </button>
                                                                                                 </h2>
                                                                                                 <div id="collapse-${sensorKey}" class="accordion-collapse collapse" aria-labelledby="heading-${sensorKey}" data-bs-parent="#errorDetailsAccordion">
                                                                                                     <div class="accordion-body">
                                                                                                         <div class="table-responsive">
-                                                                                                            <table class="table table-bordered table-sm">
+                                                                                                            <table class="table table-bordered table-sm align-middle">
                                                                                                                 <thead>
                                                                                                                     <tr>
                                                                                                                         <th>#</th>
+                                                                                                                        <th>Medidor / Lote</th>
                                                                                                                         <th>Medición Actual</th>
                                                                                                                         <th>Medición Anterior</th>
                                                                                                                         <th>Diferencia</th>
@@ -2215,10 +2237,15 @@
                         const previousDate = detail.previous_measurement ?
                             new Date(detail.previous_measurement.date).toLocaleString('es-ES') : 'N/A';
                         const consumption = detail.current_measurement.consumption !== null ?
-                            detail.current_measurement.consumption : 'N/A';
-                        const consumptionClass = consumption < 0 ? 'text-danger fw-bold' : '';
-                        const difference = detail.difference ? detail.difference.value : 'N/A';
-                        const daysDifference = detail.difference ? detail.difference.days : 'N/A';
+                            Number(detail.current_measurement.consumption) : null;
+                        const consumptionClass = consumption !== null && consumption < 0 ? 'text-danger fw-bold' : '';
+                        const rawDiff = detail.difference && detail.difference.value !== null && detail.difference.value !== undefined
+                            ? Number(detail.difference.value) : null;
+                        const difference = rawDiff !== null && !isNaN(rawDiff)
+                            ? (typeof window.formatNumberLatin === 'function' ? window.formatNumberLatin(rawDiff, 2) : rawDiff.toFixed(2))
+                            : 'N/A';
+                        const daysDifference = detail.difference && detail.difference.days !== null && detail.difference.days !== undefined
+                            ? Math.abs(Math.round(Number(detail.difference.days))) : 'N/A';
 
                         const nextDate = detail.next_measurement ?
                             new Date(detail.next_measurement.date).toLocaleString('es-ES') : '';
@@ -2226,6 +2253,11 @@
                         html += `
                                                                                                 <tr>
                                                                                                     <td>${detail.record_number}</td>
+                                                                                                    <td style="min-width: 150px;">
+                                                                                                        <div class="fw-bold text-dark">${escapeHtml(sensorName)}</div>
+                                                                                                        ${sensorIdentifier ? `<div class="small text-muted mb-1"><i class="bi bi-key-fill text-warning me-1"></i><code>${escapeHtml(sensorIdentifier)}</code></div>` : ''}
+                                                                                                        ${rowMetaBadges ? `<div class="d-flex flex-wrap mt-1">${rowMetaBadges}</div>` : ''}
+                                                                                                    </td>
                                                                                                     <td>
                                                                                                         <strong>ID:</strong> #${detail.current_measurement.id}<br>
                                                                                                         <strong>Valor:</strong> ${detail.current_measurement.value}<br>

@@ -322,20 +322,20 @@ class MeasurementService
     public function getErrorMessage($errorType, $current, $previous, $mainField)
     {
         $currentDate = Carbon::parse($current->measured_at)->format('d/m/Y H:i');
-        $currentValue = $current->data[$mainField] ?? 0;
+        $currentValue = (float) ($current->data[$mainField] ?? $current->data['valor'] ?? 0);
 
         if (!$previous) {
             return "Primera medición registrada ($currentValue el $currentDate). No se puede calcular consumo.";
         }
 
         $previousDate = Carbon::parse($previous->measured_at)->format('d/m/Y H:i');
-        $previousValue = $previous->data[$mainField] ?? 0;
+        $previousValue = (float) ($previous->data[$mainField] ?? $previous->data['valor'] ?? 0);
 
         switch ($errorType) {
             case 'inconsistent_date':
                 return "Fecha inconsistente: Esta medición ($currentDate) es anterior a la medición previa ($previousDate).";
             case 'negative_consumption':
-                $diff = $currentValue - $previousValue;
+                $diff = round($currentValue - $previousValue, 2);
                 return "Consumo negativo ($diff detectado). La lectura actual ($currentValue el $currentDate) es menor que la anterior ($previousValue el $previousDate).";
             default:
                 return "Error desconocido en la medición.";
