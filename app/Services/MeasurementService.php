@@ -472,7 +472,7 @@ class MeasurementService
 
         // ✅ FILTRADO POTENTE EN COLUMNAS DE TABLA, CAMPOS DEL MEDIDOR (METADATA) Y CAMPOS DE PLANTILLA (DATA)
         // Soporta AND, OR, exacto y excluir con rutas JSON seguras ($."clave") para nombres con espacios o guiones
-        if (!empty($filters['custom_values'])) {
+        if (isset($filters['custom_values']) && trim((string) $filters['custom_values']) !== '') {
             $customField = trim($filters['custom_field'] ?? '');
             $customOp = $filters['custom_operator'] ?? 'or'; // 'or', 'and', 'exact', 'not'
             $rawCustom = $filters['custom_values'];
