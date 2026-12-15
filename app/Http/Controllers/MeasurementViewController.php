@@ -49,7 +49,15 @@ class MeasurementViewController extends Controller
 
         $templates = \App\Models\Template::orderBy('name')->get();
 
-        return view('measurements.index', compact('sensors', 'groups', 'availableExtraFields', 'templates'));
+        $canImportMeasurements = false;
+        try {
+            $gate = new \App\Services\Subscription\SubscriptionGate($user);
+            $canImportMeasurements = $gate->allows('import_sensors');
+        } catch (\Throwable $e) {
+            $canImportMeasurements = false;
+        }
+
+        return view('measurements.index', compact('sensors', 'groups', 'availableExtraFields', 'templates', 'canImportMeasurements'));
     }
 
     /**

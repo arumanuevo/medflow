@@ -540,9 +540,17 @@
         $(document).ready(function () {
             loadGroups();
 
-            $('#selectFileBtn').click(() => $('#fileInput').click());
-            $('#fileInput').change(handleFileSelect);
-            $('#dropZone').click(() => $('#fileInput').click());
+            $('#selectFileBtn').click((e) => {
+                e.preventDefault();
+                $('#fileInput').trigger('click');
+            });
+            $(document).on('change', '#fileInput', handleFileSelect);
+            $('#dropZone').on('click', function (e) {
+                if (e.target.id === 'fileInput' || $(e.target).is('input[type="file"]')) {
+                    return;
+                }
+                $('#fileInput').trigger('click');
+            });
 
             $('#dropZone').on('dragover', function (e) {
                 e.preventDefault();
@@ -570,8 +578,7 @@
             $('#confirmCancel').click(() => window.location.href = '{{ route("measurements.index") }}');
 
             $('#downloadTemplateBtn').click(function () {
-                const token = localStorage.getItem('token');
-                window.location.href = '/api/measurements/bulk-import/download-template?token=' + token;
+                downloadAuthenticatedFile('/api/measurements/bulk-import/download-template', 'plantilla_importacion_mediciones.csv');
             });
 
             $('#downloadReportBtn').click(downloadReport);
@@ -1574,14 +1581,57 @@
             }
         }
 
+        function downloadAuthenticatedFile(url, fallbackFilename) {
+            const token = localStorage.getItem('token');
+            if (!token) {
+                showAlert('No se encontró token de autenticación. Por favor, inicia sesión nuevamente.', 'danger');
+                return;
+            }
+
+            fetch(url, {
+                method: 'GET',
+                headers: {
+                    'Authorization': 'Bearer ' + token,
+                    'Accept': 'text/csv, application/json'
+                }
+            })
+            .then(async response => {
+                if (!response.ok) {
+                    let errMsg = `Error HTTP ${response.status}`;
+                    try {
+                        const json = await response.json();
+                        if (json.message) errMsg = json.message;
+                    } catch (_) {}
+                    throw new Error(errMsg);
+                }
+                const disposition = response.headers.get('Content-Disposition') || '';
+                const match = disposition.match(/filename="?([^"]+)"?/i);
+                const filename = match ? match[1] : fallbackFilename;
+                const blob = await response.blob();
+                const blobUrl = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = blobUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(blobUrl);
+            })
+            .catch(err => {
+                showAlert('Error al descargar archivo: ' + err.message, 'danger');
+            });
+        }
+
         function downloadReport() {
             if (!currentReportId) {
                 showAlert('No hay informe disponible para descargar', 'warning');
                 return;
             }
 
-            const token = localStorage.getItem('token');
-            window.location.href = `/api/measurements/bulk-import/report?report_id=${currentReportId}&token=${token}`;
+            downloadAuthenticatedFile(
+                `/api/measurements/bulk-import/report?report_id=${encodeURIComponent(currentReportId)}`,
+                `informe_importacion_${currentReportId}.csv`
+            );
         }
 
         function startNewImport() {

@@ -357,6 +357,17 @@
                             </h5>
 
                             <div class="card-header-tools d-flex align-items-center flex-wrap gap-1 gap-md-2 justify-content-end">
+                                @if($canImportMeasurements ?? false)
+                                    <a href="{{ route('measurements.bulk-import') }}" class="btn btn-warning btn-sm fw-semibold" title="Importar mediciones masivamente desde Excel o CSV">
+                                        <i class="bi bi-file-earmark-arrow-up me-1"></i> Importar Mediciones
+                                    </a>
+                                @else
+                                    <button type="button" class="btn btn-outline-warning btn-sm"
+                                        title="Importación masiva de mediciones disponible en Plan Premium"
+                                        onclick="alert('La importación masiva de mediciones desde Excel/CSV es una funcionalidad exclusiva del Plan Premium. Puedes mejorar tu plan desde Mi Perfil.');">
+                                        <i class="bi bi-lock-fill me-1"></i> Importar Mediciones
+                                    </button>
+                                @endif
                                 <button class="btn btn-warning btn-sm" id="btnOpenGlobalRadar" title="Escanear anomalías en todos los medidores">
                                     <i class="bi bi-radar me-1"></i> Radar Global
                                 </button>

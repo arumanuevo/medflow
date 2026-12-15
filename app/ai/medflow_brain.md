@@ -226,7 +226,9 @@ Stack: Flutter (`mobile-app/`). Backend: `app/Http/Controllers/Api/MobileOffline
 
 #### Filosofía de Empate (Mapeo)
 - MedFlow NO exige destruir el orden de columnas viejas. El importador inteligente permite cargar `.xlsx`/`.csv` y **empatar/mapear** columnas antiguas con los campos requeridos.
-- Rutas: **Sensores > Importar Sensores** y **Mediciones > Importar Mediciones Masivas**.
+- Rutas (Exclusivo Plan Premium):
+  - **Importar Medidores (Sensores)**: **Medidores > Acciones > Importar Sensores** o **Grupos de Medidores > Importar Medidores** (`/sensor-groups/bulk-import`).
+  - **Importar Mediciones Masivas**: **Mediciones y Consumos > Importar Mediciones** o **Tomar Mediciones > Importar Mediciones** (`/mediciones/bulk-import`).
 
 #### Migración de Sensores Físicos (Base) — `BulkSensorImportController`
 - Columnas madre obligatorias: **Identificador Único Universal (ID Físico/Serial)** y **Nombre/Dirección** del lote.

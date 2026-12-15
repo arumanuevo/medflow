@@ -150,7 +150,7 @@
                             </div>
                             <div class="d-flex align-items-center gap-2">
                                 <span class="badge bg-light text-dark">
-                                    <i class="bi bi-medidors"></i> {{ $medidors->count() }} medidores
+                                    <i class="bi bi-speedometer"></i> {{ $medidors->count() }} medidores
                                 </span>
                                 <button type="button" class="btn btn-sm btn-light" id="inviteInspectorBtn"
                                     title="Invitar Inspector a App Móvil">
@@ -289,8 +289,8 @@
                                 <button class="btn btn-sm btn-primary" id="startBulkBtn" disabled>
                                     <i class="bi bi-rulers"></i> Comenzar Medición Masiva
                                 </button>
-                                {{-- ✅ BOTÓN PARA IMPORTAR MEDICIONES (Restringido) --}}
-                                @if($permissions['import_medidors'] ?? false)
+                                {{-- ✅ BOTÓN PARA IMPORTAR MEDICIONES (Restringido a Premium) --}}
+                                @if($permissions['import_sensors'] ?? false)
                                     <a href="{{ route('measurements.bulk-import') }}" class="btn btn-sm btn-warning">
                                         <i class="bi bi-file-earmark-excel"></i> Importar Mediciones
                                     </a>
@@ -911,8 +911,8 @@
                     headers: reqHeaders,
                     body: JSON.stringify({
                         email: email,
-                        medidor_limit: limit,
-                        medidor_ids: document.getElementById('inviteMedidorIds').value,
+                        sensor_limit: limit,
+                        sensor_ids: document.getElementById('inviteMedidorIds').value,
                         group_id: parseInt(document.getElementById('inviteGroupId').value) || 0
                     })
                 })

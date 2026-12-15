@@ -464,7 +464,10 @@ public function bulkImport(Request $request)
                     }
                 }
 
-                // 2. Validar valor numérico
+                // 2. Validar valor numérico (admitiendo coma decimal simple ej: "120,5")
+                if ($valor !== null && is_string($valor) && preg_match('/^-?\d+,\d+$/', trim($valor))) {
+                    $valor = str_replace(',', '.', trim($valor));
+                }
                 if ($valor === null || $valor === '') {
                     $errorsForRow[] = 'El campo "Valor" es obligatorio';
                 } elseif (!is_numeric($valor)) {
@@ -625,6 +628,7 @@ public function bulkImport(Request $request)
                     Measurement::insert($chunk);
                 }
                 DB::commit();
+                Cache::forget("user_{$user->id}_error_stats");
 
                 Log::info('Mediciones importadas correctamente', [
                     'user_id' => $user->id,
@@ -1000,13 +1004,13 @@ public function bulkImport(Request $request)
         // Procesar filas del informe
         foreach ($reportData['rows'] as $row) {
             fputcsv($handle, [
-                $row['row_number'] ?? 'N/A',
+                $row['row'] ?? $row['row_number'] ?? 'N/A',
                 $row['sensor'] ?? 'N/A',
                 $row['valor'] ?? 'N/A',
                 $row['fecha'] ?? 'N/A',
                 $row['observaciones'] ?? 'N/A',
                 $row['status'] ?? 'error',
-                $row['message'] ?? 'Sin mensaje'
+                $row['error'] ?? $row['message'] ?? 'Sin mensaje'
             ]);
         }
 
