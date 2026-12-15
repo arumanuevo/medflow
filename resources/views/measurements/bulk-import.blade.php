@@ -1150,11 +1150,17 @@
             $('#prevStepBtn').toggle(step > 1 && step < 4);
             $('#nextStepBtn').toggle(step > 0 && step < 3);
             $('#importBtn').toggle(step === 3);
+            $('#cancelBtn').toggle(step < 4);
+
+            if (step === 3) {
+                $('#importBtn').prop('disabled', false);
+            }
 
             if (step === 4) {
                 $('#prevStepBtn').hide();
                 $('#nextStepBtn').hide();
                 $('#importBtn').hide();
+                $('#cancelBtn').hide();
             }
         }
 
@@ -1268,10 +1274,13 @@
                     }
                 }
 
-                if (!measurement.valor || measurement.valor === '') {
+                const normalizedValor = (measurement.valor !== null && measurement.valor !== undefined)
+                    ? String(measurement.valor).trim().replace(/^(-?\d+),(\d+)$/, '$1.$2')
+                    : '';
+                if (normalizedValor === '') {
                     isValid = false;
                     recordErrors.push('El campo "Valor" es obligatorio');
-                } else if (isNaN(measurement.valor)) {
+                } else if (isNaN(Number(normalizedValor))) {
                     isValid = false;
                     recordErrors.push('El valor debe ser un número');
                 }
@@ -1507,6 +1516,7 @@
 
                         setTimeout(function () {
                             $('#progressContainer').addClass('d-none');
+                            $('#importBtn').prop('disabled', false);
                             $('#prevStepBtn, #nextStepBtn, #importBtn, #cancelBtn').hide();
                             currentReportId = response.data.report_id;
                             showResults(response.data);
@@ -1651,10 +1661,15 @@
         function startNewImport() {
             currentReportId = null;
             file = null;
+            selectedGroupId = null;
+            totalFileRows = 0;
             excelHeaders = [];
             sampleData = [];
             allData = [];
             fieldMapping = {};
+            $('#importBtn').prop('disabled', false);
+            $('#cancelBtn').show();
+            $('#groupInfo').addClass('d-none');
             $('#step4').addClass('d-none');
             $('#step1').removeClass('d-none');
             currentStep = 1;
