@@ -1003,7 +1003,7 @@
                     {{-- Barra de Progreso --}}
                     <div id="bulkUploadProgressContainer" class="mt-3 d-none">
                         <div class="d-flex justify-content-between small text-muted mb-1">
-                            <span>Subiendo y procesando fotos en el servidor...</span>
+                            <span id="bulkUploadStatusText">Subiendo y procesando fotos en el servidor...</span>
                             <span id="bulkUploadPercent">0%</span>
                         </div>
                         <div class="progress" style="height: 10px;">
@@ -3607,78 +3607,148 @@
                 downloadBulkPhotoReport();
             });
 
-            $('#btnSubmitBulkPhotos').click(function () {
+            $('#btnSubmitBulkPhotos').click(async function () {
                 if (selectedBulkFiles.length === 0) return;
 
-                const formData = new FormData();
                 const isZip = selectedBulkFiles.length === 1 && selectedBulkFiles[0].name.toLowerCase().endsWith('.zip');
-
-                if (isZip) {
-                    formData.append('zip_file', selectedBulkFiles[0]);
-                } else {
-                    selectedBulkFiles.forEach(file => {
-                        formData.append('photos[]', file);
-                    });
-                }
+                const BATCH_SIZE = 15; // Evita que PHP max_file_uploads (20-100 en cPanel/Wiroos) o post_max_size trunque archivos
 
                 $('#btnSubmitBulkPhotos').prop('disabled', true);
                 $('#bulkUploadProgressContainer').removeClass('d-none');
-                $('#bulkUploadProgressBar').css('width', '10%');
-                $('#bulkUploadPercent').text('10%');
+                $('#bulkUploadResults').addClass('d-none');
+                $('#bulkUploadProgressBar').css('width', '5%');
+                $('#bulkUploadPercent').text('5%');
 
-                $.ajax({
-                    url: '/api/measurements/bulk-upload-photos',
-                    type: 'POST',
-                    data: formData,
-                    processData: false,
-                    contentType: false,
-                    xhr: function () {
-                        const xhr = new window.XMLHttpRequest();
-                        xhr.upload.addEventListener('progress', function (evt) {
-                            if (evt.lengthComputable) {
-                                const percentComplete = Math.round((evt.loaded / evt.total) * 90);
-                                $('#bulkUploadProgressBar').css('width', percentComplete + '%');
-                                $('#bulkUploadPercent').text(percentComplete + '%');
+                // Acumulador unificado para todos los lotes
+                const combined = {
+                    total_evaluated: 0,
+                    linked_count: 0,
+                    rejected_older_than_year: 0,
+                    skipped_no_match: 0,
+                    items: []
+                };
+
+                const uploadBatch = (formData, onProgress) => {
+                    return new Promise((resolve, reject) => {
+                        $.ajax({
+                            url: '/api/measurements/bulk-upload-photos',
+                            type: 'POST',
+                            data: formData,
+                            processData: false,
+                            contentType: false,
+                            xhr: function () {
+                                const xhr = new window.XMLHttpRequest();
+                                xhr.upload.addEventListener('progress', function (evt) {
+                                    if (evt.lengthComputable && typeof onProgress === 'function') {
+                                        onProgress(evt.loaded / evt.total);
+                                    }
+                                }, false);
+                                return xhr;
+                            },
+                            success: function (res) {
+                                if (res && res.success && res.summary) {
+                                    resolve(res.summary);
+                                } else {
+                                    reject(new Error((res && res.message) ? res.message : 'Error en la subida.'));
+                                }
+                            },
+                            error: function (xhr) {
+                                reject(new Error(xhr.responseJSON?.message || `Error HTTP ${xhr.status} al procesar el lote de fotos.`));
                             }
-                        }, false);
-                        return xhr;
-                    },
-                    success: function (res) {
-                        $('#bulkUploadProgressBar').css('width', '100%');
-                        $('#bulkUploadPercent').text('100%');
+                        });
+                    });
+                };
 
-                        if (res.success && res.summary) {
-                            const s = res.summary;
-                            $('#statTotalEvaluated').text(s.total_evaluated);
-                            $('#statLinkedCount').text(s.linked_count);
-                            $('#statRejectedOlder').text(s.rejected_older_than_year);
-                            $('#statSkippedNoMatch').text(s.skipped_no_match);
+                try {
+                    if (isZip) {
+                        $('#bulkUploadStatusText').text('Subiendo y procesando archivo ZIP en el servidor...');
+                        const formData = new FormData();
+                        formData.append('zip_file', selectedBulkFiles[0]);
+                        const s = await uploadBatch(formData, (ratio) => {
+                            const pct = Math.max(5, Math.round(ratio * 90));
+                            $('#bulkUploadProgressBar').css('width', pct + '%');
+                            $('#bulkUploadPercent').text(pct + '%');
+                        });
+                        combined.total_evaluated += Number(s.total_evaluated || 0);
+                        combined.linked_count += Number(s.linked_count || 0);
+                        combined.rejected_older_than_year += Number(s.rejected_older_than_year || 0);
+                        combined.skipped_no_match += Number(s.skipped_no_match || 0);
+                        if (Array.isArray(s.items)) combined.items.push(...s.items);
+                    } else {
+                        const totalFiles = selectedBulkFiles.length;
+                        const totalBatches = Math.ceil(totalFiles / BATCH_SIZE);
 
-                            currentBulkPhotoItems = s.items || [];
-                            $('#bulkPhotoAuditCount').text(currentBulkPhotoItems.length);
-                            $('#bulkUploadTimestamp').text(new Date().toLocaleTimeString());
+                        for (let b = 0; b < totalBatches; b++) {
+                            const start = b * BATCH_SIZE;
+                            const end = Math.min(start + BATCH_SIZE, totalFiles);
+                            const batchFiles = selectedBulkFiles.slice(start, end);
 
-                            const linkedCount = currentBulkPhotoItems.filter(x => x.status === 'linked').length;
-                            const issuesCount = currentBulkPhotoItems.filter(x => x.status !== 'linked').length;
-                            $('#tabCountAll').text(currentBulkPhotoItems.length);
-                            $('#tabCountLinked').text(linkedCount);
-                            $('#tabCountIssues').text(issuesCount);
+                            $('#bulkUploadStatusText').text(
+                                totalBatches > 1
+                                    ? `Procesando lote ${b + 1} de ${totalBatches} (${end} de ${totalFiles} fotos)...`
+                                    : `Subiendo y procesando ${totalFiles} fotos en el servidor...`
+                            );
 
-                            renderBulkPhotoAuditTable();
-                            $('#bulkUploadResults').removeClass('d-none');
+                            const formData = new FormData();
+                            batchFiles.forEach(file => {
+                                formData.append('photos[]', file);
+                            });
 
-                            // Recargar la tabla para mostrar las nuevas fotos inmediatamente
-                            loadMeasurements();
-                        } else {
-                            alert(res.message || 'Error en la subida.');
+                            const s = await uploadBatch(formData, (ratio) => {
+                                const overall = Math.round(((b + ratio * 0.9) / totalBatches) * 98);
+                                const pct = Math.max(5, Math.min(99, overall));
+                                $('#bulkUploadProgressBar').css('width', pct + '%');
+                                $('#bulkUploadPercent').text(pct + '%');
+                            });
+
+                            combined.total_evaluated += Number(s.total_evaluated || 0);
+                            combined.linked_count += Number(s.linked_count || 0);
+                            combined.rejected_older_than_year += Number(s.rejected_older_than_year || 0);
+                            combined.skipped_no_match += Number(s.skipped_no_match || 0);
+                            if (Array.isArray(s.items)) {
+                                combined.items.push(...s.items);
+                            }
+
+                            const afterBatchPct = Math.round(((b + 1) / totalBatches) * 100);
+                            $('#bulkUploadProgressBar').css('width', afterBatchPct + '%');
+                            $('#bulkUploadPercent').text(afterBatchPct + '%');
                         }
-                    },
-                    error: function (xhr) {
-                        $('#bulkUploadProgressContainer').addClass('d-none');
-                        $('#btnSubmitBulkPhotos').prop('disabled', false);
-                        alert(xhr.responseJSON?.message || 'Error al procesar el lote de fotos en el servidor.');
                     }
-                });
+
+                    $('#bulkUploadStatusText').text('¡Procesamiento completado!');
+                    $('#bulkUploadProgressBar').css('width', '100%');
+                    $('#bulkUploadPercent').text('100%');
+
+                    $('#statTotalEvaluated').text(combined.total_evaluated);
+                    $('#statLinkedCount').text(combined.linked_count);
+                    $('#statRejectedOlder').text(combined.rejected_older_than_year);
+                    $('#statSkippedNoMatch').text(combined.skipped_no_match);
+
+                    currentBulkPhotoItems = combined.items;
+                    currentBulkPhotoFilter = 'all';
+                    $('#bulkPhotoFilterTabs button').removeClass('active btn-primary btn-success btn-danger').addClass('btn-outline-secondary');
+                    $('#bulkPhotoFilterTabs button[data-filter="all"]').removeClass('btn-outline-secondary').addClass('active btn-primary');
+
+                    $('#bulkPhotoAuditCount').text(currentBulkPhotoItems.length);
+                    $('#bulkUploadTimestamp').text(new Date().toLocaleTimeString());
+
+                    const linkedCount = currentBulkPhotoItems.filter(x => x.status === 'linked').length;
+                    const issuesCount = currentBulkPhotoItems.filter(x => x.status !== 'linked').length;
+                    $('#tabCountAll').text(currentBulkPhotoItems.length);
+                    $('#tabCountLinked').text(linkedCount);
+                    $('#tabCountIssues').text(issuesCount);
+
+                    renderBulkPhotoAuditTable();
+                    $('#bulkUploadResults').removeClass('d-none');
+                    $('#btnSubmitBulkPhotos').prop('disabled', false);
+
+                    // Recargar la tabla para mostrar las nuevas fotos inmediatamente
+                    loadMeasurements();
+                } catch (err) {
+                    $('#bulkUploadProgressContainer').addClass('d-none');
+                    $('#btnSubmitBulkPhotos').prop('disabled', false);
+                    alert(err.message || 'Error al procesar el lote de fotos en el servidor.');
+                }
             });
 
             // =========================================================
