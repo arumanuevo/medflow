@@ -112,7 +112,7 @@ class SidebarService
                 'icon' => 'bi bi-graph-up',
                 'label' => 'Mediciones y Consumos',
                 'url' => '/mediciones',
-                'active' => request()->is('mediciones*') || request()->is('consumptions*'),
+                'active' => (request()->is('mediciones*') && !request()->is('mediciones/select-sensor*') && !request()->is('mediciones/inspector*') && !request()->is('mediciones/create*')) || request()->is('consumptions*'),
             ]
         ];
 

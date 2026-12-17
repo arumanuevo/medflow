@@ -130,6 +130,20 @@ class MeasurementScheduleController extends Controller
             'interval_days' => 'nullable|integer|min:1|max:365',
             'pre_notice_days' => 'required|integer|min:0|max:60',
             'tolerance_days' => 'required|integer|min:0|max:60',
+            'notify_email_enabled' => 'nullable',
+            'notification_email' => ['nullable', 'string', 'max:500', function ($attribute, $value, $fail) {
+                $raw = trim((string) $value);
+                if ($raw === '') {
+                    return;
+                }
+                $parts = preg_split('/[,;\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
+                foreach ($parts as $part) {
+                    if (!filter_var(trim($part), FILTER_VALIDATE_EMAIL)) {
+                        $fail("El correo '{$part}' no tiene un formato válido.");
+                        return;
+                    }
+                }
+            }],
         ]);
 
         if ($validator->fails()) {
@@ -152,6 +166,8 @@ class MeasurementScheduleController extends Controller
             'interval_days' => (int) $request->input('interval_days', 30),
             'pre_notice_days' => (int) $request->input('pre_notice_days', 3),
             'tolerance_days' => (int) $request->input('tolerance_days', 5),
+            'notify_email_enabled' => $request->has('notify_email_enabled') ? $request->boolean('notify_email_enabled') : true,
+            'notification_email' => trim((string) $request->input('notification_email', '')),
         ];
 
         if ($request->input('target_type') === 'group') {

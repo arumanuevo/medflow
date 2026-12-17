@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Shuchkin\SimpleXLSX;
 use Carbon\Carbon;
 
@@ -375,27 +376,33 @@ public function bulkImport(Request $request)
         $templateType = $group->template->type ?? 'personalizado';
         $isCumulative = in_array(strtolower($templateType), ['agua', 'gas', 'electricidad', 'caudal']);
 
-        // ✅ Pre-cargar en memoria todo el historial de mediciones del grupo en 1 sola query
+        // ✅ Pre-cargar en memoria el historial de mediciones del grupo en 1 sola query
+        // (si se eligió vaciar y reemplazar toda la tabla del grupo, arrancamos con historial limpio)
+        $replaceAllGroupMeasurements = filter_var($request->input('replace_all_group_measurements', false), FILTER_VALIDATE_BOOLEAN);
+        $clearedCount = 0;
+
         $sensorHistories = [];
         foreach ($sensorIds as $sId) {
             $sensorHistories[$sId] = [];
         }
 
-        $allExisting = Measurement::whereIn('sensor_id', $sensorIds)
-            ->select('id', 'sensor_id', 'measured_at', 'data')
-            ->orderBy('measured_at', 'asc')
-            ->get();
+        if (!$replaceAllGroupMeasurements) {
+            $allExisting = Measurement::whereIn('sensor_id', $sensorIds)
+                ->select('id', 'sensor_id', 'measured_at', 'data')
+                ->orderBy('measured_at', 'asc')
+                ->get();
 
-        foreach ($allExisting as $m) {
-            $val = isset($m->data['valor']) ? (float) $m->data['valor'] : 0.0;
-            $dateObj = $m->measured_at instanceof Carbon ? $m->measured_at : Carbon::parse($m->measured_at);
-            $sensorHistories[$m->sensor_id][] = [
-                'id' => $m->id,
-                'date_str' => $dateObj->format('Y-m-d'),
-                'timestamp' => $dateObj->timestamp,
-                'valor' => $val,
-                'is_reset' => !empty($m->data['is_reset']),
-            ];
+            foreach ($allExisting as $m) {
+                $val = isset($m->data['valor']) ? (float) $m->data['valor'] : 0.0;
+                $dateObj = $m->measured_at instanceof Carbon ? $m->measured_at : Carbon::parse($m->measured_at);
+                $sensorHistories[$m->sensor_id][] = [
+                    'id' => $m->id,
+                    'date_str' => $dateObj->format('Y-m-d'),
+                    'timestamp' => $dateObj->timestamp,
+                    'valor' => $val,
+                    'is_reset' => !empty($m->data['is_reset']),
+                ];
+            }
         }
 
         // Procesar los datos de forma optimizada
@@ -601,18 +608,43 @@ public function bulkImport(Request $request)
             }
         }
 
-        // Eliminar duplicados sobrescritos en lotes de 500
-        if (!empty($measurementsToDelete)) {
-            $deleteChunks = array_chunk(array_unique($measurementsToDelete), 500);
-            foreach ($deleteChunks as $chunk) {
-                Measurement::whereIn('id', $chunk)->delete();
-            }
-        }
-
-        // Insertar nuevas mediciones en lotes de 500 dentro de una transacción
+        // Ejecutar vaciado/sobrescritura e inserción de forma ATÓMICA dentro de la misma transacción
+        // (Si el archivo no tiene ninguna fila válida, nunca se borra nada de la tabla existente)
         if (!empty($measurementsToCreate)) {
+            $hasConsumptionsTable = Schema::hasTable('consumptions');
+            $hasCalcTable = Schema::hasTable('consumption_calculations');
+
+            $deleteMeasurementChunksSafely = function (array $idsToDelete) use ($hasConsumptionsTable, $hasCalcTable): int {
+                $deletedTotal = 0;
+                foreach (array_chunk(array_unique($idsToDelete), 500) as $chunk) {
+                    if ($hasConsumptionsTable) {
+                        DB::table('consumptions')
+                            ->whereIn('current_measurement_id', $chunk)
+                            ->orWhereIn('previous_measurement_id', $chunk)
+                            ->delete();
+                    }
+                    if ($hasCalcTable) {
+                        DB::table('consumption_calculations')
+                            ->whereIn('measurement_id', $chunk)
+                            ->orWhereIn('previous_measurement_id', $chunk)
+                            ->delete();
+                    }
+                    $deletedTotal += Measurement::whereIn('id', $chunk)->delete();
+                }
+                return $deletedTotal;
+            };
+
             DB::beginTransaction();
             try {
+                if ($replaceAllGroupMeasurements) {
+                    $existingGroupIds = Measurement::whereIn('sensor_id', $sensorIds)->pluck('id')->all();
+                    if (!empty($existingGroupIds)) {
+                        $clearedCount = $deleteMeasurementChunksSafely($existingGroupIds);
+                    }
+                } elseif (!empty($measurementsToDelete)) {
+                    $deleteMeasurementChunksSafely($measurementsToDelete);
+                }
+
                 usort($measurementsToCreate, function($a, $b) {
                     return strcmp($a['measured_at'], $b['measured_at']);
                 });
@@ -629,7 +661,9 @@ public function bulkImport(Request $request)
                     'user_id' => $user->id,
                     'group_id' => $request->group_id,
                     'count' => count($measurementsToCreate),
-                    'overwritten' => $overwrittenCount
+                    'overwritten' => $overwrittenCount,
+                    'cleared_previous' => $clearedCount,
+                    'replace_all_group_measurements' => $replaceAllGroupMeasurements,
                 ]);
 
             } catch (\Exception $e) {
@@ -697,6 +731,8 @@ public function bulkImport(Request $request)
                 'success_count' => $successCount,
                 'error_count' => $errorCount,
                 'overwritten_count' => $overwrittenCount,
+                'cleared_count' => $clearedCount,
+                'replaced_table' => $replaceAllGroupMeasurements,
                 'negative_consumption_count' => $negativeConsumptionCount,
                 'errors' => array_slice($errors, 0, 100),
                 'total_errors' => count($errors),

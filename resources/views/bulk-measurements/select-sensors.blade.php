@@ -506,9 +506,15 @@
                             </div>
 
                             <div class="mt-3">
-                                <a href="{{ route('measurements.inspector') }}" class="btn btn-secondary">
-                                    <i class="bi bi-arrow-left"></i> Volver
-                                </a>
+                                @if(!empty($isOwner))
+                                    <a href="{{ url('/dashboard') }}" class="btn btn-secondary">
+                                        <i class="bi bi-arrow-left"></i> Volver al Panel
+                                    </a>
+                                @else
+                                    <a href="{{ route('measurements.inspector') }}" class="btn btn-secondary">
+                                        <i class="bi bi-arrow-left"></i> Volver
+                                    </a>
+                                @endif
                             </div>
                         </form>
                     </div>
@@ -713,6 +719,11 @@
                 $groupFilter.val('');
                 $statusFilter.val('');
                 $searchFilter.val('');
+                filterOnlyCommunity = false;
+                $('#filterCommunityBtn')
+                    .removeClass('btn-success')
+                    .addClass('btn-outline-success')
+                    .html('<i class="bi bi-tree-fill"></i> Ver solo Áreas Comunes');
                 applyFilters();
             });
 
@@ -736,9 +747,15 @@
                 filterOnlyCommunity = !filterOnlyCommunity;
 
                 if (filterOnlyCommunity) {
-                    $(this).removeClass('btn-outline-success').addClass('btn-success');
+                    $(this)
+                        .removeClass('btn-outline-success')
+                        .addClass('btn-success')
+                        .html('<i class="bi bi-tree-fill"></i> Solo Áreas Comunes (clic para ver todos)');
                 } else {
-                    $(this).removeClass('btn-success').addClass('btn-outline-success');
+                    $(this)
+                        .removeClass('btn-success')
+                        .addClass('btn-outline-success')
+                        .html('<i class="bi bi-tree-fill"></i> Ver solo Áreas Comunes');
                 }
                 applyFilters();
             });

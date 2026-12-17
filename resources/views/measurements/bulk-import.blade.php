@@ -156,6 +156,18 @@
             padding: 1rem;
             border: 1px solid #e9ecef;
         }
+
+        .drop-zone.drop-zone-locked {
+            opacity: 0.55;
+            cursor: not-allowed;
+            border-color: #adb5bd;
+            background-color: #f1f3f5;
+        }
+
+        .drop-zone.drop-zone-locked:hover {
+            border-color: #adb5bd;
+            background-color: #f1f3f5;
+        }
     </style>
 @endpush
 
@@ -223,16 +235,20 @@
                                         id="sensorCount">0</strong></span>
                             </div>
 
-                            <!-- Área de subida de archivos -->
-                            <div class="drop-zone" id="dropZone">
+                            <!-- Área de subida de archivos (bloqueada hasta seleccionar un grupo destino) -->
+                            <div id="groupRequiredNotice" class="alert alert-warning py-2 px-3 small mb-2 d-flex align-items-center gap-2">
+                                <i class="bi bi-lock-fill text-warning-emphasis"></i>
+                                <span><strong>Primero seleccioná el Grupo Destino arriba</strong> para habilitar la carga del archivo Excel o CSV.</span>
+                            </div>
+                            <div class="drop-zone drop-zone-locked" id="dropZone">
                                 <i class="bi bi-file-earmark-excel"></i>
                                 <p><strong>Arrastra y suelta el archivo aquí</strong> o haz clic para seleccionarlo</p>
                                 <p class="text-muted small">(Solo archivos .xlsx o .csv)</p>
-                                <input type="file" id="fileInput" accept=".xlsx,.csv" style="display: none;">
+                                <input type="file" id="fileInput" accept=".xlsx,.csv" style="display: none;" disabled>
                             </div>
 
                             <div class="d-flex gap-2 mt-3 flex-wrap">
-                                <button class="btn btn-secondary" id="selectFileBtn">
+                                <button class="btn btn-secondary" id="selectFileBtn" disabled title="Primero selecciona un grupo destino">
                                     <i class="bi bi-folder-open"></i> Seleccionar Archivo
                                 </button>
                                 <button class="btn btn-info" id="downloadTemplateBtn">
@@ -306,6 +322,19 @@
                                     <label class="form-check-label" for="allowNegativeConsumption">
                                         <strong>Permitir importación de lecturas con consumo decreciente (Consumo Negativo)</strong>
                                         <span class="text-muted d-block small">Si una medición histórica tiene un valor inferior a la anterior (ej: por cambio o reseteo de medidor en el pasado, o error humano antiguo), se importará igualmente y quedará señalizada en rojo como <em>"Consumo Negativo"</em> en el listado de Mediciones para su posterior auditoría o corrección.</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Opción de vaciado y reemplazo completo de la tabla antigua del grupo -->
+                            <div class="alert alert-danger border-danger-subtle bg-danger bg-opacity-10">
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input border-danger" type="checkbox" id="replaceAllGroupMeasurements">
+                                    <label class="form-check-label text-dark" for="replaceAllGroupMeasurements">
+                                        <strong class="text-danger"><i class="bi bi-trash3-fill me-1"></i> Vaciar tabla antigua y reemplazar todas las mediciones previas de este grupo</strong>
+                                        <span class="text-muted d-block small mt-1">
+                                            Si activás esta opción, el sistema <strong>eliminará todas las mediciones anteriores</strong> (y sus consumos calculados) de los sensores del grupo seleccionado e importará únicamente los datos de este archivo Excel/CSV. La operación es atómica: si el archivo no tiene filas válidas o falla, <u>no se borrará nada</u>.
+                                        </span>
                                     </label>
                                 </div>
                             </div>
@@ -411,6 +440,12 @@
                                                 </div>
                                             </div>
                                         </div>
+                                    </div>
+
+                                    <!-- Alerta si se vació y reemplazó la tabla antigua del grupo -->
+                                    <div id="clearedTableAlert" class="alert alert-info d-none mb-3">
+                                        <i class="bi bi-arrow-repeat me-2"></i>
+                                        <span>Se vaciaron <strong id="clearedCountText">0</strong> medición(es) anterior(es) del grupo y se reemplazaron por los nuevos datos de esta planilla.</span>
                                     </div>
 
                                     <!-- Alerta si hubo consumos negativos detectados en el grupo -->
@@ -540,8 +575,34 @@
         $(document).ready(function () {
             loadGroups();
 
+            function updateFileUploadAvailability() {
+                const hasGroup = !!$('#groupSelect').val();
+                $('#selectFileBtn').prop('disabled', !hasGroup);
+                $('#fileInput').prop('disabled', !hasGroup);
+                if (hasGroup) {
+                    $('#dropZone').removeClass('drop-zone-locked');
+                    $('#groupRequiredNotice').addClass('d-none');
+                    $('#selectFileBtn').attr('title', 'Seleccionar archivo Excel o CSV');
+                } else {
+                    $('#dropZone').addClass('drop-zone-locked');
+                    $('#groupRequiredNotice').removeClass('d-none');
+                    $('#selectFileBtn').attr('title', 'Primero selecciona un grupo destino');
+                }
+            }
+
+            function promptSelectGroupFirst() {
+                showAlert('Primero seleccioná un <strong>Grupo Destino</strong> antes de elegir el archivo Excel/CSV.', 'warning');
+                $('#groupSelect').focus();
+            }
+
+            updateFileUploadAvailability();
+
             $('#selectFileBtn').click((e) => {
                 e.preventDefault();
+                if (!$('#groupSelect').val()) {
+                    promptSelectGroupFirst();
+                    return;
+                }
                 $('#fileInput').trigger('click');
             });
             $(document).on('change', '#fileInput', handleFileSelect);
@@ -549,11 +610,16 @@
                 if (e.target.id === 'fileInput' || $(e.target).is('input[type="file"]')) {
                     return;
                 }
+                if (!$('#groupSelect').val()) {
+                    promptSelectGroupFirst();
+                    return;
+                }
                 $('#fileInput').trigger('click');
             });
 
             $('#dropZone').on('dragover', function (e) {
                 e.preventDefault();
+                if (!$('#groupSelect').val()) return;
                 $(this).addClass('active');
             });
 
@@ -565,6 +631,10 @@
             $('#dropZone').on('drop', function (e) {
                 e.preventDefault();
                 $(this).removeClass('active');
+                if (!$('#groupSelect').val()) {
+                    promptSelectGroupFirst();
+                    return;
+                }
                 if (e.originalEvent.dataTransfer.files.length) {
                     $('#fileInput').prop('files', e.originalEvent.dataTransfer.files);
                     handleFileSelect();
@@ -589,6 +659,7 @@
 
             $('#groupSelect').change(function () {
                 selectedGroupId = $(this).val();
+                updateFileUploadAvailability();
                 if (selectedGroupId) {
                     loadSensorsByGroup(selectedGroupId);
                 } else {
@@ -1460,7 +1531,21 @@
 
             const overwriteDuplicates = $('#overwriteDuplicates').is(':checked');
             const allowNegativeConsumption = $('#allowNegativeConsumption').is(':checked');
+            const replaceAllGroupMeasurements = $('#replaceAllGroupMeasurements').is(':checked');
             const identificationMethod = $('#identificationMethod').val();
+
+            if (replaceAllGroupMeasurements) {
+                const groupLabel = $('#groupSelect option:selected').text().trim() || 'el grupo seleccionado';
+                const confirmedWipe = confirm(
+                    `⚠️ ATENCIÓN — VACIADO COMPLETO DEL GRUPO\n\n` +
+                    `Vas a ELIMINAR todas las mediciones anteriores de "${groupLabel}" y reemplazarlas por las de este archivo.\n` +
+                    `Esta acción no se puede deshacer.\n\n` +
+                    `¿Confirmás que deseás vaciar la tabla antigua de este grupo e importar los nuevos datos?`
+                );
+                if (!confirmedWipe) {
+                    return;
+                }
+            }
 
             console.log('Field Mapping:', fieldMapping);
             console.log('Identification Method:', identificationMethod);
@@ -1493,6 +1578,7 @@
             formData.append('identification_method', identificationMethod);
             formData.append('overwrite_duplicates', overwriteDuplicates);
             formData.append('allow_negative_consumption', allowNegativeConsumption);
+            formData.append('replace_all_group_measurements', replaceAllGroupMeasurements);
 
             $.ajax({
                 url: '/api/measurements/bulk-import/import',
@@ -1564,6 +1650,13 @@
             $('#resultSuccess').text((data.success_count || 0).toLocaleString());
             $('#resultErrors').text((data.error_count || 0).toLocaleString());
             $('#resultOverwritten').text((data.overwritten_count || 0).toLocaleString());
+
+            if (data.replaced_table && data.cleared_count > 0) {
+                $('#clearedCountText').text(Number(data.cleared_count).toLocaleString());
+                $('#clearedTableAlert').removeClass('d-none');
+            } else {
+                $('#clearedTableAlert').addClass('d-none');
+            }
 
             if (data.negative_consumption_count && data.negative_consumption_count > 0) {
                 $('#negativeCountText').text(data.negative_consumption_count.toLocaleString());
@@ -1683,14 +1776,19 @@
             $('#groupSelect').val('');
             $('#overwriteDuplicates').prop('checked', true);
             $('#allowNegativeConsumption').prop('checked', true);
+            $('#replaceAllGroupMeasurements').prop('checked', false);
+            $('#clearedTableAlert').addClass('d-none');
             $('#negativeConsumptionAlert').addClass('d-none');
             $('#alertContainer').empty();
             $('#dropZone').html(`
             <i class="bi bi-file-earmark-excel"></i>
             <p><strong>Arrastra y suelta el archivo aquí</strong> o haz clic para seleccionarlo</p>
             <p class="text-muted small">(Solo archivos .xlsx o .csv)</p>
-            <input type="file" id="fileInput" accept=".xlsx,.csv" style="display: none;">
+            <input type="file" id="fileInput" accept=".xlsx,.csv" style="display: none;" disabled>
         `);
+            $('#dropZone').addClass('drop-zone-locked');
+            $('#groupRequiredNotice').removeClass('d-none');
+            $('#selectFileBtn').prop('disabled', true);
         }
 
         function showAlert(message, type) {

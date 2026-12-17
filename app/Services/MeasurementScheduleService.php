@@ -27,6 +27,9 @@ class MeasurementScheduleService
         $intervalDays = isset($schedule['interval_days']) ? max(1, (int) $schedule['interval_days']) : ($group->periodo_medicion ?? 30);
         $preNoticeDays = isset($schedule['pre_notice_days']) ? max(0, (int) $schedule['pre_notice_days']) : 3;
         $toleranceDays = isset($schedule['tolerance_days']) ? max(0, (int) $schedule['tolerance_days']) : ($group->dias_vencimiento ?? 5);
+        $notifyEmailEnabled = isset($schedule['notify_email_enabled']) ? (bool) $schedule['notify_email_enabled'] : true;
+        $notificationEmail = isset($schedule['notification_email']) ? trim((string) $schedule['notification_email']) : '';
+        $lastNotifiedDate = $schedule['last_notified_date'] ?? null;
 
         return [
             'enabled' => $enabled,
@@ -36,6 +39,9 @@ class MeasurementScheduleService
             'interval_days' => $intervalDays,
             'pre_notice_days' => $preNoticeDays,
             'tolerance_days' => $toleranceDays,
+            'notify_email_enabled' => $notifyEmailEnabled,
+            'notification_email' => $notificationEmail,
+            'last_notified_date' => $lastNotifiedDate,
             'source' => 'group',
             'source_name' => $group->name,
         ];
@@ -56,6 +62,9 @@ class MeasurementScheduleService
             $intervalDays = isset($sensorSchedule['interval_days']) ? max(1, (int) $sensorSchedule['interval_days']) : ($sensor->group->periodo_medicion ?? 30);
             $preNoticeDays = isset($sensorSchedule['pre_notice_days']) ? max(0, (int) $sensorSchedule['pre_notice_days']) : 3;
             $toleranceDays = isset($sensorSchedule['tolerance_days']) ? max(0, (int) $sensorSchedule['tolerance_days']) : ($sensor->group->dias_vencimiento ?? 5);
+            $notifyEmailEnabled = isset($sensorSchedule['notify_email_enabled']) ? (bool) $sensorSchedule['notify_email_enabled'] : true;
+            $notificationEmail = isset($sensorSchedule['notification_email']) ? trim((string) $sensorSchedule['notification_email']) : '';
+            $lastNotifiedDate = $sensorSchedule['last_notified_date'] ?? null;
 
             return [
                 'enabled' => true,
@@ -66,6 +75,9 @@ class MeasurementScheduleService
                 'interval_days' => $intervalDays,
                 'pre_notice_days' => $preNoticeDays,
                 'tolerance_days' => $toleranceDays,
+                'notify_email_enabled' => $notifyEmailEnabled,
+                'notification_email' => $notificationEmail,
+                'last_notified_date' => $lastNotifiedDate,
                 'source' => 'sensor',
                 'source_name' => $sensor->name,
             ];
@@ -86,6 +98,9 @@ class MeasurementScheduleService
             'interval_days' => 30,
             'pre_notice_days' => 3,
             'tolerance_days' => 5,
+            'notify_email_enabled' => true,
+            'notification_email' => '',
+            'last_notified_date' => null,
             'source' => 'default',
             'source_name' => 'Por defecto',
         ];
@@ -658,11 +673,16 @@ class MeasurementScheduleService
                 'completed' => 'success',
             ];
 
+            $groupScheduleCfg = $this->getGroupScheduleConfig($bucket['group']);
+
             $alerts[] = [
                 'type' => 'group',
                 'entity_id' => $bucket['group']->id,
                 'title' => 'Grupo: ' . $bucket['group']->name,
                 'group_name' => $bucket['group']->name,
+                'notify_email_enabled' => $groupScheduleCfg['notify_email_enabled'] ?? true,
+                'notification_email' => $groupScheduleCfg['notification_email'] ?? '',
+                'last_notified_date' => $groupScheduleCfg['last_notified_date'] ?? null,
                 'target_date' => $rep['target_date'],
                 'target_date_formatted' => $dateRangeText,
                 'window_start' => $rep['window_start'],
@@ -741,6 +761,13 @@ class MeasurementScheduleService
         $preNoticeDays = max(0, (int) ($scheduleData['pre_notice_days'] ?? 3));
         $toleranceDays = max(0, (int) ($scheduleData['tolerance_days'] ?? 5));
         $enabled = isset($scheduleData['enabled']) ? (bool) $scheduleData['enabled'] : true;
+        $existingSchedule = $billing['schedule'] ?? [];
+        $notifyEmailEnabled = array_key_exists('notify_email_enabled', $scheduleData)
+            ? (bool) $scheduleData['notify_email_enabled']
+            : (isset($existingSchedule['notify_email_enabled']) ? (bool) $existingSchedule['notify_email_enabled'] : true);
+        $notificationEmail = array_key_exists('notification_email', $scheduleData)
+            ? trim((string) ($scheduleData['notification_email'] ?? ''))
+            : trim((string) ($existingSchedule['notification_email'] ?? ''));
 
         $billing['schedule'] = [
             'enabled' => $enabled,
@@ -750,6 +777,9 @@ class MeasurementScheduleService
             'interval_days' => $intervalDays,
             'pre_notice_days' => $preNoticeDays,
             'tolerance_days' => $toleranceDays,
+            'notify_email_enabled' => $notifyEmailEnabled,
+            'notification_email' => $notificationEmail,
+            'last_notified_date' => $existingSchedule['last_notified_date'] ?? null,
             'updated_at' => Carbon::now()->toDateTimeString(),
         ];
 
@@ -798,6 +828,13 @@ class MeasurementScheduleService
         $intervalDays = max(1, (int) ($scheduleData['interval_days'] ?? ($sensor->group->periodo_medicion ?? 30)));
         $preNoticeDays = max(0, (int) ($scheduleData['pre_notice_days'] ?? 3));
         $toleranceDays = max(0, (int) ($scheduleData['tolerance_days'] ?? 5));
+        $existingSchedule = $metadata['schedule'] ?? [];
+        $notifyEmailEnabled = array_key_exists('notify_email_enabled', $scheduleData)
+            ? (bool) $scheduleData['notify_email_enabled']
+            : (isset($existingSchedule['notify_email_enabled']) ? (bool) $existingSchedule['notify_email_enabled'] : true);
+        $notificationEmail = array_key_exists('notification_email', $scheduleData)
+            ? trim((string) ($scheduleData['notification_email'] ?? ''))
+            : trim((string) ($existingSchedule['notification_email'] ?? ''));
 
         $metadata['schedule'] = [
             'override' => true,
@@ -807,6 +844,9 @@ class MeasurementScheduleService
             'interval_days' => $intervalDays,
             'pre_notice_days' => $preNoticeDays,
             'tolerance_days' => $toleranceDays,
+            'notify_email_enabled' => $notifyEmailEnabled,
+            'notification_email' => $notificationEmail,
+            'last_notified_date' => $existingSchedule['last_notified_date'] ?? null,
             'updated_at' => Carbon::now()->toDateTimeString(),
         ];
 
@@ -851,5 +891,49 @@ class MeasurementScheduleService
 
         $interval = max(1, (int) ($scheduleConfig['interval_days'] ?? 30));
         return $today->copy()->addDays($interval);
+    }
+
+    /**
+     * Extrae una lista válida y deduplicada de correos destinatarios a partir de un string
+     * (admite múltiples separados por coma o punto y coma) con respaldo opcional al email del propietario.
+     */
+    public function parseNotificationEmails(?string $raw, ?string $fallbackEmail = null): array
+    {
+        $emails = [];
+        $rawStr = trim((string) ($raw ?? ''));
+
+        if ($rawStr !== '') {
+            $parts = preg_split('/[,;\s]+/', $rawStr, -1, PREG_SPLIT_NO_EMPTY);
+            foreach ($parts as $part) {
+                $clean = strtolower(trim($part));
+                if ($clean !== '' && filter_var($clean, FILTER_VALIDATE_EMAIL)) {
+                    $emails[$clean] = $clean;
+                }
+            }
+        }
+
+        if (empty($emails) && $fallbackEmail) {
+            $fb = strtolower(trim($fallbackEmail));
+            if (filter_var($fb, FILTER_VALIDATE_EMAIL)) {
+                $emails[$fb] = $fb;
+            }
+        }
+
+        return array_values($emails);
+    }
+
+    /**
+     * Registra la fecha (YYYY-MM-DD) del último recordatorio diario enviado para un grupo.
+     */
+    public function markGroupNotifiedToday(SensorGroup $group, ?string $dateStr = null): void
+    {
+        $todayStr = $dateStr ?? Carbon::now()->format('Y-m-d');
+        $billing = $group->billing_settings ?? [];
+        if (!isset($billing['schedule']) || !is_array($billing['schedule'])) {
+            $billing['schedule'] = [];
+        }
+        $billing['schedule']['last_notified_date'] = $todayStr;
+        $group->billing_settings = $billing;
+        $group->save();
     }
 }

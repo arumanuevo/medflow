@@ -554,6 +554,16 @@
                                             <small class="d-block text-muted">
                                                 ⏳ Tolerancia: <strong>+{{ $gCfg['tolerance_days'] }} días después</strong>
                                             </small>
+                                            @if(($gCfg['notify_email_enabled'] ?? true) === false)
+                                                <small class="d-block text-muted mt-1">
+                                                    <i class="bi bi-envelope-slash text-secondary"></i> Aviso email diario desactivado
+                                                </small>
+                                            @else
+                                                <small class="d-block text-primary mt-1" title="Destinatario del aviso diario automático mientras existan tomas abiertas o vencidas">
+                                                    <i class="bi bi-envelope-check-fill"></i>
+                                                    {{ !empty($gCfg['notification_email']) ? $gCfg['notification_email'] : auth()->user()->email }}
+                                                </small>
+                                            @endif
                                         </td>
                                         <td class="text-end">
                                             <div class="d-inline-flex gap-1">
@@ -842,6 +852,33 @@
                                     Ej: Si pones 5 y la toma es el día 15, tendrás margen hasta el día 20 antes de que pase a "Vencido".
                                 </small>
                             </div>
+                        </div>
+                    </div>
+
+                    {{-- 4. Recordatorio Diario Automático por Email --}}
+                    <div class="p-3 rounded-3 border border-primary-subtle bg-primary bg-opacity-10 mt-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <h6 class="fw-bold text-dark mb-0">
+                                <i class="bi bi-envelope-at-fill text-primary me-1"></i> 4. Recordatorio Diario Automático por Email
+                            </h6>
+                            <div class="form-check form-switch mb-0">
+                                <input type="hidden" name="notify_email_enabled" value="0">
+                                <input class="form-check-input" type="checkbox" role="switch" id="modalNotifyEmailEnabled" name="notify_email_enabled" value="1" checked>
+                                <label class="form-check-label small fw-semibold" for="modalNotifyEmailEnabled">Activo (1 vez por día)</label>
+                            </div>
+                        </div>
+                        <div id="modalNotifyEmailBox">
+                            <label for="modalNotificationEmail" class="form-label small fw-semibold text-dark mb-1">
+                                Email(s) destinatario(s) del recordatorio diario
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white"><i class="bi bi-envelope text-primary"></i></span>
+                                <input type="text" class="form-control" id="modalNotificationEmail" name="notification_email"
+                                       placeholder="ej: inspector@barrio.com, admin@barrio.com (opcional)">
+                            </div>
+                            <small class="text-muted d-block mt-1" style="font-size: 0.72rem;">
+                                Mientras el calendario esté en <strong>Ventana de Toma Abierta</strong>, <strong>En Tolerancia</strong> o <strong>Vencido</strong>, MedFlow enviará automáticamente <strong>1 correo por día</strong> a estos destinatarios (si lo dejás vacío, se enviará a <code>{{ auth()->user()->email }}</code>).
+                            </small>
                         </div>
                     </div>
                 </div>
@@ -1159,6 +1196,16 @@
         });
     }
 
+    function syncNotifyEmailUI() {
+        const enabled = document.getElementById('modalNotifyEmailEnabled')?.checked ?? true;
+        const box = document.getElementById('modalNotifyEmailBox');
+        if (box) {
+            box.style.opacity = enabled ? '1' : '0.5';
+        }
+    }
+
+    document.getElementById('modalNotifyEmailEnabled')?.addEventListener('change', syncNotifyEmailUI);
+
     function openScheduleModal(defaultType = 'group') {
         document.getElementById('scheduleModalTitle').innerText = 'Programar Toma de Medición y Tolerancias';
         if (defaultType === 'sensor') {
@@ -1166,8 +1213,13 @@
         } else {
             document.getElementById('targetTypeGroup').checked = true;
         }
+        const chkNotify = document.getElementById('modalNotifyEmailEnabled');
+        const inpNotify = document.getElementById('modalNotificationEmail');
+        if (chkNotify) chkNotify.checked = true;
+        if (inpNotify) inpNotify.value = '';
         syncTargetTypeUI();
         syncModeUI();
+        syncNotifyEmailUI();
         new bootstrap.Modal(document.getElementById('scheduleConfigModal')).show();
     }
 
@@ -1176,8 +1228,13 @@
         document.getElementById('modeFixedDay').checked = true;
         document.getElementById('modalDayOfMonth').value = day;
         document.getElementById('modalSpecificDate').value = dateStr;
+        const chkNotify = document.getElementById('modalNotifyEmailEnabled');
+        const inpNotify = document.getElementById('modalNotificationEmail');
+        if (chkNotify) chkNotify.checked = true;
+        if (inpNotify) inpNotify.value = '';
         syncTargetTypeUI();
         syncModeUI();
+        syncNotifyEmailUI();
         new bootstrap.Modal(document.getElementById('scheduleConfigModal')).show();
     }
 
@@ -1199,9 +1256,14 @@
         document.getElementById('modalIntervalDays').value = cfg.interval_days || 30;
         document.getElementById('modalPreNoticeDays').value = cfg.pre_notice_days ?? 3;
         document.getElementById('modalToleranceDays').value = cfg.tolerance_days ?? 5;
+        const chkNotify = document.getElementById('modalNotifyEmailEnabled');
+        const inpNotify = document.getElementById('modalNotificationEmail');
+        if (chkNotify) chkNotify.checked = (cfg.notify_email_enabled !== false);
+        if (inpNotify) inpNotify.value = cfg.notification_email || '';
 
         syncTargetTypeUI();
         syncModeUI();
+        syncNotifyEmailUI();
         new bootstrap.Modal(document.getElementById('scheduleConfigModal')).show();
     }
 
@@ -1227,9 +1289,14 @@
         document.getElementById('modalIntervalDays').value = cfg.interval_days || 30;
         document.getElementById('modalPreNoticeDays').value = cfg.pre_notice_days ?? 3;
         document.getElementById('modalToleranceDays').value = cfg.tolerance_days ?? 5;
+        const chkNotify = document.getElementById('modalNotifyEmailEnabled');
+        const inpNotify = document.getElementById('modalNotificationEmail');
+        if (chkNotify) chkNotify.checked = (cfg.notify_email_enabled !== false);
+        if (inpNotify) inpNotify.value = cfg.notification_email || '';
 
         syncTargetTypeUI();
         syncModeUI();
+        syncNotifyEmailUI();
         new bootstrap.Modal(document.getElementById('scheduleConfigModal')).show();
     }
 

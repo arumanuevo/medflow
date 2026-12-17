@@ -1017,7 +1017,7 @@
                         </h6>
                         <ul class="mb-0 small text-dark" style="line-height: 1.5;">
                             <li><strong>⏱️ Regla de Retención de 1 Año (365 días):</strong> Solo se aceptarán y guardarán fotos vinculadas a mediciones tomadas en los últimos 365 días. Toda foto con mayor antigüedad será rechazada para evitar sobrecargar el almacenamiento.</li>
-                            <li><strong>🔗 Coincidencia estricta con la Base de Datos:</strong> El nombre de cada archivo debe coincidir exactamente con el nombre de foto registrado en tus mediciones (con o sin extensión). Fotos huérfanas sin coincidencia serán descartadas automáticamente sin ocupar espacio.</li>
+                            <li><strong>🔗 Coincidencia con la Base de Datos (sin modificar mediciones):</strong> El nombre de cada archivo se compara contra el campo foto ya registrado en tus mediciones (solo lectura en BD: <strong>nunca modifica ni elimina mediciones</strong>). Si alguna no coincide, podrás vincularla/renombrarla en 1 clic desde el detalle.</li>
                             <li><strong>📦 Formatos soportados:</strong> Puedes subir un archivo comprimido <strong>.ZIP</strong> (recomendado para lotes masivos de miles de fotos) o seleccionar <strong>múltiples imágenes</strong> (.jpg, .jpeg, .png, .webp).</li>
                         </ul>
                     </div>
@@ -1047,6 +1047,12 @@
 
                     {{-- Resumen de Resultados tras la Carga --}}
                     <div id="bulkUploadResults" class="mt-3 d-none">
+                        <div class="alert alert-success border-success py-2 px-3 small mb-3 d-flex align-items-start gap-2" id="bulkUploadDoneBanner">
+                            <i class="bi bi-check-circle-fill fs-5 text-success mt-1"></i>
+                            <div>
+                                <strong>¡Carga finalizada!</strong> Las fotos marcadas como <strong>Vinculadas</strong> <u>ya fueron subidas y guardadas definitivamente en el servidor</u> (no fue solo un análisis previo). No es necesario volver a presionar el botón de carga a menos que selecciones archivos nuevos.
+                            </div>
+                        </div>
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-clipboard-data me-1 text-primary"></i> Resumen del Procesamiento:</h6>
                             <span class="badge bg-light text-muted border small" id="bulkUploadTimestamp"></span>
@@ -1131,11 +1137,19 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer bg-light py-2">
-                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
-                    <button type="button" class="btn btn-primary btn-sm px-3" id="btnSubmitBulkPhotos" disabled>
-                        <i class="bi bi-cloud-arrow-up me-1"></i> Iniciar Carga y Validación
-                    </button>
+                <div class="modal-footer bg-light py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <small class="text-muted mb-0" id="bulkPhotoFooterHint" style="font-size: 0.76rem;">
+                        <i class="bi bi-info-circle me-1"></i> Al presionar <strong>Subir y Guardar Fotos</strong>, los archivos se validan y se guardan en el servidor en un solo paso.
+                    </small>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="btnRetryBulkPhotos" title="Volver a subir este mismo lote (solo útil si modificaste nombres de foto en la BD)">
+                            <i class="bi bi-arrow-repeat me-1"></i> Re-subir mismo lote
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm px-3" id="btnSubmitBulkPhotos" disabled>
+                            <i class="bi bi-cloud-arrow-up me-1"></i> Subir y Guardar Fotos
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -3571,6 +3585,16 @@
             let currentBulkPhotoItems = [];
             let currentBulkPhotoFilter = 'all';
 
+            function resetBulkPhotoSubmitButton(enable = false) {
+                $('#btnSubmitBulkPhotos')
+                    .prop('disabled', !enable)
+                    .removeClass('btn-success')
+                    .addClass('btn-primary')
+                    .html('<i class="bi bi-cloud-arrow-up me-1"></i> Subir y Guardar Fotos');
+                $('#btnRetryBulkPhotos').addClass('d-none');
+                $('#bulkPhotoFooterHint').html('<i class="bi bi-info-circle me-1"></i> Al presionar <strong>Subir y Guardar Fotos</strong>, los archivos se validan y se guardan en el servidor en un solo paso.');
+            }
+
             $('#btnBulkUploadPhotos').click(function () {
                 selectedBulkFiles = [];
                 currentBulkPhotoItems = [];
@@ -3583,7 +3607,7 @@
                 $('#bulkUploadResults').addClass('d-none');
                 $('#bulkPhotoAuditSection').addClass('d-none');
                 $('#bulkPhotoSearchInput').val('');
-                $('#btnSubmitBulkPhotos').prop('disabled', true);
+                resetBulkPhotoSubmitButton(false);
                 $('#bulkUploadPhotosModal').modal('show');
             });
 
@@ -3636,7 +3660,7 @@
                 }
 
                 $('#selectedFilesSummary').removeClass('d-none').html(summaryText);
-                $('#btnSubmitBulkPhotos').prop('disabled', false);
+                resetBulkPhotoSubmitButton(true);
                 $('#bulkUploadResults').addClass('d-none');
             }
 
@@ -3802,13 +3826,18 @@
                 downloadBulkPhotoReport();
             });
 
-            $('#btnSubmitBulkPhotos').click(async function () {
+            async function runBulkPhotosUpload() {
                 if (selectedBulkFiles.length === 0) return;
 
                 const isZip = selectedBulkFiles.length === 1 && selectedBulkFiles[0].name.toLowerCase().endsWith('.zip');
                 const BATCH_SIZE = 15; // Evita que PHP max_file_uploads (20-100 en cPanel/Wiroos) o post_max_size trunque archivos
 
-                $('#btnSubmitBulkPhotos').prop('disabled', true);
+                $('#btnSubmitBulkPhotos')
+                    .prop('disabled', true)
+                    .removeClass('btn-success')
+                    .addClass('btn-primary')
+                    .html('<span class="spinner-border spinner-border-sm me-1"></span> Subiendo y guardando...');
+                $('#btnRetryBulkPhotos').addClass('d-none');
                 $('#bulkUploadProgressContainer').removeClass('d-none');
                 $('#bulkUploadResults').addClass('d-none');
                 $('#bulkUploadProgressBar').css('width', '5%');
@@ -3825,12 +3854,17 @@
 
                 const uploadBatch = (formData, onProgress) => {
                     return new Promise((resolve, reject) => {
+                        const reqHeaders = { 'Accept': 'application/json' };
+                        const token = localStorage.getItem('token');
+                        if (token) reqHeaders['Authorization'] = 'Bearer ' + token;
+
                         $.ajax({
                             url: '/api/measurements/bulk-upload-photos',
                             type: 'POST',
                             data: formData,
                             processData: false,
                             contentType: false,
+                            headers: reqHeaders,
                             xhr: function () {
                                 const xhr = new window.XMLHttpRequest();
                                 xhr.upload.addEventListener('progress', function (evt) {
@@ -3856,7 +3890,7 @@
 
                 try {
                     if (isZip) {
-                        $('#bulkUploadStatusText').text('Subiendo y procesando archivo ZIP en el servidor...');
+                        $('#bulkUploadStatusText').text('Subiendo y guardando fotos del archivo ZIP en el servidor...');
                         const formData = new FormData();
                         formData.append('zip_file', selectedBulkFiles[0]);
                         const s = await uploadBatch(formData, (ratio) => {
@@ -3880,8 +3914,8 @@
 
                             $('#bulkUploadStatusText').text(
                                 totalBatches > 1
-                                    ? `Procesando lote ${b + 1} de ${totalBatches} (${end} de ${totalFiles} fotos)...`
-                                    : `Subiendo y procesando ${totalFiles} fotos en el servidor...`
+                                    ? `Subiendo y guardando lote ${b + 1} de ${totalBatches} (${end} de ${totalFiles} fotos)...`
+                                    : `Subiendo y guardando ${totalFiles} fotos en el servidor...`
                             );
 
                             const formData = new FormData();
@@ -3910,7 +3944,7 @@
                         }
                     }
 
-                    $('#bulkUploadStatusText').text('¡Procesamiento completado!');
+                    $('#bulkUploadStatusText').text('¡Fotos subidas y guardadas en el servidor!');
                     $('#bulkUploadProgressBar').css('width', '100%');
                     $('#bulkUploadPercent').text('100%');
 
@@ -3935,14 +3969,32 @@
 
                     renderBulkPhotoAuditTable();
                     $('#bulkUploadResults').removeClass('d-none');
-                    $('#btnSubmitBulkPhotos').prop('disabled', false);
+
+                    // Bloquear botón principal tras finalizar para dejar 100% claro que ya se subieron y evitar cargas repetidas inútiles
+                    $('#btnSubmitBulkPhotos')
+                        .prop('disabled', true)
+                        .removeClass('btn-primary')
+                        .addClass('btn-success')
+                        .html('<i class="bi bi-check-circle-fill me-1"></i> Fotos ya guardadas');
+                    $('#btnRetryBulkPhotos').removeClass('d-none');
+                    $('#bulkPhotoFooterHint').html('<i class="bi bi-check-circle-fill text-success me-1"></i> <strong>Listo:</strong> ya puedes cerrar esta ventana o seleccionar archivos nuevos para otra carga.');
 
                     // Recargar la tabla para mostrar las nuevas fotos inmediatamente
                     loadMeasurements();
                 } catch (err) {
                     $('#bulkUploadProgressContainer').addClass('d-none');
-                    $('#btnSubmitBulkPhotos').prop('disabled', false);
+                    resetBulkPhotoSubmitButton(true);
                     alert(err.message || 'Error al procesar el lote de fotos en el servidor.');
+                }
+            }
+
+            $('#btnSubmitBulkPhotos').click(function () {
+                runBulkPhotosUpload();
+            });
+
+            $('#btnRetryBulkPhotos').click(function () {
+                if (confirm('Las fotos vinculadas de este lote YA fueron guardadas en el servidor. Solo conviene repetir la carga si acabás de corregir nombres de foto en la BD.\n\n¿Deseas volver a subir este mismo lote de todos modos?')) {
+                    runBulkPhotosUpload();
                 }
             });
 

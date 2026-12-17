@@ -2351,7 +2351,12 @@ class MeasurementController extends Controller
                 continue;
             }
 
-            $rawBase = basename(str_replace('\\', '/', trim($foto)));
+            $normalizedFoto = ltrim(str_replace('\\', '/', trim($foto)), '/');
+            $rawBase = basename($normalizedFoto);
+            if ($rawBase === '' || $rawBase === '.' || $rawBase === '..') {
+                continue;
+            }
+            $subDir = str_starts_with($normalizedFoto, 'measurements/fotos/') ? 'measurements/fotos' : 'measurements';
             $cleanBaseLower = strtolower($rawBase);
             $nameWithoutExt = strtolower(pathinfo($rawBase, PATHINFO_FILENAME));
 
@@ -2360,6 +2365,7 @@ class MeasurementController extends Controller
             $targetInfo = [
                 'id' => $m->id,
                 'raw_base' => $rawBase,
+                'sub_dir' => $subDir,
                 'measured_at' => $m->measured_at,
                 'sensor_name' => $m->sensor_name ?? 'N/A',
                 'sensor_identifier' => $m->sensor_identifier ?? 'N/A',
@@ -2385,13 +2391,12 @@ class MeasurementController extends Controller
         $rejectedOlderThanYear = 0;
         $skippedNoMatch = 0;
         $rejectedInvalidFormat = 0;
-        $updatedMeasurementIds = [];
         $processingItems = [];
 
         $allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
 
         // ========================================================
-        // CASO A: Archivo ZIP
+        // CASO A: Archivo ZIP (100% solo lectura sobre la BD: solo guarda el archivo físico)
         // ========================================================
         if ($request->hasFile('zip_file')) {
             $zipFile = $request->file('zip_file');
@@ -2492,7 +2497,13 @@ class MeasurementController extends Controller
                     continue;
                 }
 
-                $destPath = $destDir . DIRECTORY_SEPARATOR . $cleanBase;
+                // Guardar el archivo físico exactamente con el nombre y carpeta que ya espera la BD (sin escribir en measurements)
+                $targetDir = public_path($target['sub_dir'] ?? 'measurements');
+                if (!file_exists($targetDir)) {
+                    @mkdir($targetDir, 0775, true);
+                }
+                $targetFileName = !empty($target['raw_base']) ? $target['raw_base'] : $cleanBase;
+                $destPath = $targetDir . DIRECTORY_SEPARATOR . $targetFileName;
                 $stream = $zip->getStream($entryName);
                 if ($stream) {
                     $out = fopen($destPath, 'wb');
@@ -2501,23 +2512,14 @@ class MeasurementController extends Controller
                     fclose($stream);
 
                     $measurementId = $target['id'];
-                    $photoRelative = '/measurements/' . $cleanBase;
-
-                    DB::table('measurements')
-                        ->where('id', $measurementId)
-                        ->update([
-                            'data' => DB::raw("JSON_SET(data, '$.foto', " . DB::getPdo()->quote($photoRelative) . ")")
-                        ]);
-
-                    $updatedMeasurementIds[] = $measurementId;
                     $linkedCount++;
 
                     $mDate = Carbon::parse($target['measured_at'])->format('d/m/Y');
                     $processingItems[] = [
                         'file' => $cleanBase,
                         'status' => 'linked',
-                        'status_label' => 'Vinculada con éxito',
-                        'reason' => "Guardada y vinculada a la medición #{$measurementId}.",
+                        'status_label' => 'Guardada en servidor',
+                        'reason' => "Imagen guardada en disco como {$targetFileName} para la medición #{$measurementId} (BD intacta).",
                         'sensor' => $target['sensor_name'] ?? '-',
                         'identifier' => $target['sensor_identifier'] ?? '-',
                         'group' => $target['group_name'] ?? '-',
@@ -2531,7 +2533,7 @@ class MeasurementController extends Controller
         }
 
         // ========================================================
-        // CASO B: Lote de fotos individuales (Multi-file)
+        // CASO B: Lote de fotos individuales (Multi-file, 100% solo lectura sobre la BD)
         // ========================================================
         if ($request->hasFile('photos')) {
             $photos = $request->file('photos');
@@ -2613,25 +2615,23 @@ class MeasurementController extends Controller
                     continue;
                 }
 
-                $photo->move($destDir, $cleanBase);
+                // Guardar el archivo físico exactamente con el nombre y carpeta que ya espera la BD (sin escribir en measurements)
+                $targetDir = public_path($target['sub_dir'] ?? 'measurements');
+                if (!file_exists($targetDir)) {
+                    @mkdir($targetDir, 0775, true);
+                }
+                $targetFileName = !empty($target['raw_base']) ? $target['raw_base'] : $cleanBase;
+                $photo->move($targetDir, $targetFileName);
+
                 $measurementId = $target['id'];
-                $photoRelative = '/measurements/' . $cleanBase;
-
-                DB::table('measurements')
-                    ->where('id', $measurementId)
-                    ->update([
-                        'data' => DB::raw("JSON_SET(data, '$.foto', " . DB::getPdo()->quote($photoRelative) . ")")
-                    ]);
-
-                $updatedMeasurementIds[] = $measurementId;
                 $linkedCount++;
 
                 $mDate = Carbon::parse($target['measured_at'])->format('d/m/Y');
                 $processingItems[] = [
                     'file' => $cleanBase,
                     'status' => 'linked',
-                    'status_label' => 'Vinculada con éxito',
-                    'reason' => "Guardada y vinculada a la medición #{$measurementId}.",
+                    'status_label' => 'Guardada en servidor',
+                    'reason' => "Imagen guardada en disco como {$targetFileName} para la medición #{$measurementId} (BD intacta).",
                     'sensor' => $target['sensor_name'] ?? '-',
                     'identifier' => $target['sensor_identifier'] ?? '-',
                     'group' => $target['group_name'] ?? '-',
