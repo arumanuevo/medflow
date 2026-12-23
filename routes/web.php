@@ -351,6 +351,7 @@ Route::post('/establecer-contraseña', [SetPasswordController::class, 'setPasswo
 Route::middleware('auth')->group(function () {
     Route::get('/backups', [\App\Http\Controllers\BackupController::class, 'index'])->name('backups.index');
     Route::post('/api/backups/fetch', [\App\Http\Controllers\BackupController::class, 'fetchPhotoUrls'])->name('api.backups.fetch');
+    Route::get('/backups/export-sensors', [\App\Http\Controllers\BackupController::class, 'exportSensors'])->name('backups.export-sensors');
 });
 
 // =============================================

@@ -2080,31 +2080,71 @@ class MeasurementController extends Controller
         @set_time_limit(300);
         $user = $request->user();
 
-        // 1. Construir la consulta base con filtros
-        $filters = $request->all();
+        // 1. Construir la consulta base con filtros (o solo permisos si se exportan IDs seleccionados manualmente)
         $sortField = $request->input('sort_field', 'measured_at');
         $sortDirection = $request->input('sort_direction', 'desc');
-        $query = $this->measurementService->buildMeasurementQuery($user, $filters, $sortField, $sortDirection);
+        $isManualSelection = false;
 
-        // 1b. Si se envían IDs específicos (exportar selección manual)
         if ($request->filled('ids')) {
-            $ids = is_array($request->ids) ? $request->ids : explode(',', $request->ids);
-            $ids = array_filter(array_map('trim', $ids));
+            $ids = is_array($request->ids) ? $request->ids : explode(',', (string) $request->ids);
+            $ids = array_values(array_filter(array_map('intval', $ids), fn($id) => $id > 0));
+            $query = $this->measurementService->buildMeasurementQuery($user, [], $sortField, $sortDirection);
             if (!empty($ids)) {
                 $query->whereIn('measurements.id', $ids);
+                $isManualSelection = true;
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        } else {
+            $filters = $request->all();
+            $query = $this->measurementService->buildMeasurementQuery($user, $filters, $sortField, $sortDirection);
+
+            // 2. Si hay filtro por tipo de error, aplicar el conjunto de IDs
+            $errorType = $request->input('error_type');
+            if ($errorType) {
+                $matchingIds = $this->measurementService->getMeasurementIdsByErrorType(
+                    $user,
+                    $errorType,
+                    $request->input('group_id')
+                );
+                $query->whereIn('measurements.id', $matchingIds);
             }
         }
 
-        // 2. Si hay filtro por tipo de error, aplicar el conjunto de IDs
-        $errorType = $request->input('error_type');
-        if ($errorType) {
-            $matchingIds = $this->measurementService->getMeasurementIdsByErrorType(
-                $user,
-                $errorType,
-                $request->input('group_id')
-            );
-            $query->whereIn('measurements.id', $matchingIds);
-        }
+        // Helper seguro para formatear datos extra sin errores de Array-to-string
+        $formatExtraData = static function ($data, $sensor, $mainField): string {
+            $extraDataStr = [];
+            if (is_array($data)) {
+                foreach ($data as $k => $v) {
+                    if (in_array($k, [$mainField, 'valor', 'foto', 'foto_evidencia', 'tipo'], true)) {
+                        continue;
+                    }
+                    if ($v === null || $v === '') {
+                        continue;
+                    }
+                    if (is_array($v) || is_object($v)) {
+                        foreach ((array) $v as $sk => $sv) {
+                            if (is_scalar($sv) && trim((string) $sv) !== '') {
+                                $extraDataStr[] = "{$sk}: {$sv}";
+                            }
+                        }
+                    } elseif (is_scalar($v)) {
+                        $extraDataStr[] = "{$k}: {$v}";
+                    }
+                }
+            }
+            if ($sensor && is_array($sensor->metadata)) {
+                foreach ($sensor->metadata as $mk => $mv) {
+                    if ($mk === 'schedule' || $mv === null || $mv === '' || is_array($mv) || is_object($mv)) {
+                        continue;
+                    }
+                    $extraDataStr[] = "[{$mk}: {$mv}]";
+                }
+            }
+            return implode(' | ', $extraDataStr);
+        };
+
+        $filePrefix = $isManualSelection ? 'mediciones_seleccionadas_' : 'mediciones_consumos_';
 
         // 3. Cargar mediciones con relaciones requeridas
         $measurements = $query->with([
@@ -2163,19 +2203,7 @@ class MeasurementController extends Controller
                     }
                 }
 
-                $extraDataStr = [];
-                foreach ($data as $k => $v) {
-                    if ($k !== $mainField && $k !== 'valor' && $k !== 'foto' && $k !== 'foto_evidencia') {
-                        $extraDataStr[] = "$k: $v";
-                    }
-                }
-                if ($sensor && is_array($sensor->metadata)) {
-                    foreach ($sensor->metadata as $mk => $mv) {
-                        if ($mv !== null && $mv !== '') {
-                            $extraDataStr[] = "[$mk: $mv]";
-                        }
-                    }
-                }
+                $extraDataFormatted = $formatExtraData($data, $sensor, $mainField);
 
                 $lastVal = '—';
                 if ($m->previous_measurement) {
@@ -2199,7 +2227,7 @@ class MeasurementController extends Controller
                 $sheet->setCellValue('N' . $row, $m->currency ?? '—');
                 $sheet->setCellValue('O' . $row, $m->error_type ?? 'valid');
                 $sheet->setCellValue('P' . $row, $data['foto'] ?? 'Sin Foto');
-                $sheet->setCellValue('Q' . $row, implode(' | ', $extraDataStr));
+                $sheet->setCellValue('Q' . $row, $extraDataFormatted);
 
                 $row++;
             }
@@ -2214,7 +2242,7 @@ class MeasurementController extends Controller
             }
 
             $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-            $filename = 'mediciones_consumos_' . date('Ymd_His') . '.xlsx';
+            $filename = $filePrefix . date('Ymd_His') . '.xlsx';
 
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             header('Content-Disposition: attachment;filename="' . $filename . '"');
@@ -2224,7 +2252,7 @@ class MeasurementController extends Controller
         }
 
         // 5. Fallback nativo CSV con UTF-8 BOM para Excel (compatible con cualquier servidor compartido)
-        $filename = 'mediciones_consumos_' . date('Ymd_His') . '.csv';
+        $filename = $filePrefix . date('Ymd_His') . '.csv';
 
         header('Content-Type: text/csv; charset=UTF-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -2253,19 +2281,7 @@ class MeasurementController extends Controller
                 }
             }
 
-            $extraDataStr = [];
-            foreach ($data as $k => $v) {
-                if ($k !== $mainField && $k !== 'valor' && $k !== 'foto' && $k !== 'foto_evidencia') {
-                    $extraDataStr[] = "$k: $v";
-                }
-            }
-            if ($sensor && is_array($sensor->metadata)) {
-                foreach ($sensor->metadata as $mk => $mv) {
-                    if ($mv !== null && $mv !== '') {
-                        $extraDataStr[] = "[$mk: $mv]";
-                    }
-                }
-            }
+            $extraDataFormatted = $formatExtraData($data, $sensor, $mainField);
 
             $lastVal = '—';
             if ($m->previous_measurement) {
@@ -2290,7 +2306,7 @@ class MeasurementController extends Controller
                 $m->currency ?? '—',
                 $m->error_type ?? 'valid',
                 $data['foto'] ?? 'Sin Foto',
-                implode(' | ', $extraDataStr)
+                $extraDataFormatted
             ];
 
             fputcsv($out, $csvRow, ';');

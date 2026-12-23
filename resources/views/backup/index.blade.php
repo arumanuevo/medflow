@@ -6,10 +6,42 @@
     <div class="container-fluid py-4">
         <div class="row mb-4">
             <div class="col-12">
-                <h3 class="fw-bold mb-2">Respaldos de Evidencias <span
+                <h3 class="fw-bold mb-2">Respaldos de Evidencias y Listados <span
                         class="badge bg-warning text-dark fs-6 ms-2">Anti-Colapso</span></h3>
-                <p class="text-muted">Descarga todas las fotos históricas de tus sensores antes de que caduquen al cumplir 1
-                    año. El proceso se realiza directamente en tu navegador para máxima velocidad.</p>
+                <p class="text-muted">Descarga tus <strong>listados completos de sensores/medidores</strong> (con todos sus campos dinámicos) y resguarda todas las <strong>fotos históricas</strong> antes de que caduquen al cumplir 1 año.</p>
+            </div>
+        </div>
+
+        <!-- Sección 1: Respaldo de Listados de Sensores / Medidores -->
+        <div class="card shadow-sm border-0 rounded-4 mb-4 border-start border-success border-4">
+            <div class="card-body p-4">
+                <div class="row align-items-center g-3">
+                    <div class="col-lg-5">
+                        <h5 class="fw-bold mb-1">
+                            <i class="bi bi-file-earmark-spreadsheet-fill text-success me-2"></i> Respaldo de Listados de Sensores
+                        </h5>
+                        <p class="text-muted small mb-0">
+                            Descarga el padrón completo de medidores (ID, Nombre, Identificador KEY, Grupo, Plantilla, Área Común, Coordenadas, Última lectura, Token público) más <strong>todas las columnas dinámicas personalizadas</strong> (Lote, Propietario, Email, Teléfono, etc.).
+                        </p>
+                    </div>
+                    <div class="col-lg-4">
+                        <label for="sensorBackupGroupSelect" class="form-label text-muted fw-bold small mb-1">Alcance del respaldo</label>
+                        <select class="form-select" id="sensorBackupGroupSelect">
+                            <option value="all" selected>Todos los grupos ({{ $totalSensors ?? $groups->sum('sensors_count') }} sensores)</option>
+                            @foreach($groups as $g)
+                                <option value="{{ $g->id }}">{{ $g->name }} ({{ $g->sensors_count }} sensores)</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-lg-3 d-grid gap-2">
+                        <button type="button" class="btn btn-success fw-semibold" id="btnDownloadSensorsXlsx">
+                            <i class="bi bi-file-earmark-excel me-1"></i> Descargar Excel (.xlsx)
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btnDownloadSensorsCsv">
+                            <i class="bi bi-filetype-csv me-1"></i> Descargar CSV (.csv)
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -17,7 +49,7 @@
             <div class="col-md-5">
                 <div class="card shadow-sm border-0 rounded-4 mb-4">
                     <div class="card-body p-4">
-                        <h5 class="fw-bold mb-3"><i class="bi bi-cloud-arrow-down text-primary me-2"></i> Generar Respaldo
+                        <h5 class="fw-bold mb-3"><i class="bi bi-cloud-arrow-down text-primary me-2"></i> Generar Respaldo de Fotos (.ZIP)
                         </h5>
                         <form id="backupForm">
                             @csrf
@@ -94,6 +126,20 @@
         $(document).ready(function () {
             let globalZip = null;
             let zipName = 'backup.zip';
+
+            function triggerSensorsBackupDownload(format) {
+                const groupId = $('#sensorBackupGroupSelect').val() || 'all';
+                const url = "{{ route('backups.export-sensors') }}" + '?group_id=' + encodeURIComponent(groupId) + '&format=' + encodeURIComponent(format);
+                window.location.href = url;
+            }
+
+            $('#btnDownloadSensorsXlsx').click(function () {
+                triggerSensorsBackupDownload('xlsx');
+            });
+
+            $('#btnDownloadSensorsCsv').click(function () {
+                triggerSensorsBackupDownload('csv');
+            });
 
             function log(msg, error = false) {
                 const box = $('#logBox');

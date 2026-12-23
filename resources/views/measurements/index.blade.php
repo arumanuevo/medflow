@@ -374,9 +374,27 @@
                                 <button class="btn btn-info text-white btn-sm" id="btnBulkUploadPhotos" title="Subir lote de fotos o archivo .ZIP">
                                     <i class="bi bi-cloud-arrow-up me-1"></i> Carga Masiva Fotos
                                 </button>
-                                <button class="btn btn-success btn-sm" id="btnExportExcel" title="Exportar registros filtrados a Excel">
-                                    <i class="bi bi-file-earmark-excel me-1"></i> Exportar a Excel
-                                </button>
+                                <div class="btn-group btn-group-sm" role="group">
+                                    <button type="button" class="btn btn-success btn-sm" id="btnExportExcel" title="Exportar mediciones a Excel (.xlsx / .csv)">
+                                        <i class="bi bi-file-earmark-excel me-1"></i> Exportar a Excel
+                                    </button>
+                                    <button type="button" class="btn btn-success btn-sm dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Elegir entre exportar filtradas o solo seleccionadas">
+                                        <span class="visually-hidden">Opciones de exportación</span>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                                        <li>
+                                            <button type="button" class="dropdown-item small" id="btnExportExcelAllFiltered">
+                                                <i class="bi bi-funnel-fill text-primary me-2"></i> Exportar todas las filtradas
+                                            </button>
+                                        </li>
+                                        <li>
+                                            <button type="button" class="dropdown-item small" id="btnExportExcelSelected" disabled>
+                                                <i class="bi bi-check2-square text-success me-2"></i> Exportar solo las seleccionadas
+                                                <span class="badge bg-secondary ms-1" id="exportSelectedCountBadge">0</span>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </div>
                                 <button class="btn btn-outline-light btn-sm d-inline-flex align-items-center" id="toggleErrors" title="Mostrar u ocultar auditoría de errores">
                                     <i class="bi bi-shield-exclamation me-1" id="toggleErrorsIcon"></i>
                                     <span id="toggleErrorsText">Auditoría</span>
@@ -3142,11 +3160,16 @@
                 if (checkedCount > 0) {
                     if (selectAllFilteredMode) {
                         $('#selectedCount').html(`<span class="text-danger">${totalFilteredRecords.toLocaleString('es-ES')} seleccionados (todos los filtrados)</span>`);
+                        $('#exportSelectedCountBadge').text(totalFilteredRecords.toLocaleString('es-ES')).removeClass('bg-secondary').addClass('bg-success');
                     } else {
                         $('#selectedCount').text(`${checkedCount} seleccionado${checkedCount !== 1 ? 's' : ''}`);
+                        $('#exportSelectedCountBadge').text(checkedCount).removeClass('bg-secondary').addClass('bg-success');
                     }
+                    $('#btnExportExcelSelected').prop('disabled', false);
                     $('#bulkActionsBar').fadeIn(200);
                 } else {
+                    $('#exportSelectedCountBadge').text('0').removeClass('bg-success').addClass('bg-secondary');
+                    $('#btnExportExcelSelected').prop('disabled', true);
                     $('#bulkActionsBar').fadeOut(200);
                 }
             }
@@ -3414,12 +3437,7 @@
             // =========================================================
             // 📊 EXPORTAR A EXCEL / CSV (MEDICIONES Y CONSUMOS)
             // =========================================================
-            $('#btnExportExcel').click(function () {
-                const selectedIds = [];
-                $('.measurement-checkbox:checked').each(function () {
-                    selectedIds.push($(this).val());
-                });
-
+            function buildCurrentExportFilterParams() {
                 const params = {
                     group_id: $('#groupFilter').val() || '',
                     template_id: $('#templateFilter').val() || '',
@@ -3427,7 +3445,7 @@
                     identifier: $('#identifierFilter').val() || '',
                     date_from: $('#dateFrom').val() || '',
                     date_to: $('#dateTo').val() || '',
-                    error_type: currentErrorType || '',
+                    error_type: $('#errorFilter').val() || currentErrorType || '',
                     has_photo: $('#photoFilter').val() || '',
                     consumption_type: $('#consumptionFilter').val() || '',
                     is_community: filterOnlyCommunity ? 'true' : '',
@@ -3438,21 +3456,18 @@
                     sort_field: currentSortField,
                     sort_direction: currentSortDirection
                 };
-
-                if (selectedIds.length > 0) {
-                    if (confirm(`Tienes ${selectedIds.length} mediciones seleccionadas con casillas.\n\n¿Deseas exportar únicamente las seleccionadas?\n• Haz clic en [Aceptar] para exportar solo las ${selectedIds.length} seleccionadas.\n• Haz clic en [Cancelar] para exportar todos los registros filtrados.`)) {
-                        params.ids = selectedIds.join(',');
-                    }
-                }
-
                 Object.keys(params).forEach(k => {
                     if (!params[k]) delete params[k];
                 });
+                return params;
+            }
 
+            function triggerExportAllFiltered() {
+                const params = buildCurrentExportFilterParams();
                 window.location.href = '/mediciones/export?' + new URLSearchParams(params).toString();
-            });
+            }
 
-            $('#btnBulkExportExcel').click(function () {
+            function triggerExportSelectedOnly() {
                 if (selectAllFilteredMode) {
                     const exportParams = Object.assign({}, lastFilterParams, {
                         sort_field: currentSortField,
@@ -3471,11 +3486,35 @@
                 });
 
                 if (selectedIds.length === 0) {
-                    alert('Por favor selecciona al menos una medición para exportar.');
+                    alert('Por favor seleccioná al menos una medición marcando sus casillas en la tabla.');
                     return;
                 }
 
-                window.location.href = '/mediciones/export?ids=' + selectedIds.join(',');
+                const params = {
+                    ids: selectedIds.join(','),
+                    sort_field: currentSortField,
+                    sort_direction: currentSortDirection
+                };
+                window.location.href = '/mediciones/export?' + new URLSearchParams(params).toString();
+            }
+
+            $('#btnExportExcel').click(function () {
+                const selectedCount = $('.measurement-checkbox:checked').length;
+                if (selectedCount > 0 && !selectAllFilteredMode) {
+                    if (confirm(`Tenés ${selectedCount} medición(es) seleccionada(s) con casillas.\n\n¿Deseás exportar únicamente las seleccionadas?\n• [Aceptar] → Exportar SOLO las ${selectedCount} seleccionadas.\n• [Cancelar] → Exportar todas las mediciones filtradas.`)) {
+                        triggerExportSelectedOnly();
+                        return;
+                    }
+                }
+                triggerExportAllFiltered();
+            });
+
+            $('#btnExportExcelAllFiltered').click(function () {
+                triggerExportAllFiltered();
+            });
+
+            $('#btnExportExcelSelected, #btnBulkExportExcel').click(function () {
+                triggerExportSelectedOnly();
             });
 
             // =========================================================

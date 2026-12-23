@@ -273,17 +273,22 @@ Stack: Flutter (`mobile-app/`). Backend: `app/Http/Controllers/Api/MobileOffline
   2. *Vía Asistente de Carga Masiva de Fotos:* Botón **Carga Masiva Fotos** en `/mediciones` (soporta `.ZIP` o múltiples archivos en lotes automáticos y permite vincular/renombrar en 1 clic fotos cuyo nombre no coincidió con la BD).
   3. *Vía Servidor (Lote):* Para cargas históricas masivas, también se pueden copiar archivos directamente a `public/measurements/`.
 
-### 3.6 Descarga y Expiración de Backups (Fotos)
+### 3.6 Descarga y Expiración de Backups (Fotos y Listados de Sensores)
 
 #### Política de retención de fotos
 - **Las evidencias fotográficas caducan automáticamente a los 365 días (1 año)** de subidas — comando `app:clean-expired-photos` (`app/Console/Commands/CleanExpiredPhotos.php`).
 - El sistema avisa por email **una semana antes** (entre 358 y 364 días) agrupando por usuario (`PhotoExpirationWarning`).
 - **NUNCA se borran consumos ni estadísticas** (m³, gráficas); solo la imagen física (`@unlink`) para liberar disco. La medición queda con `data.foto = 'Expirada'`.
 
-#### Backup histórico estático (.zip)
-- Ruta: **Backups/Respaldos** (`/backup`, `BackupController`).
+#### Respaldo de Listados de Sensores / Medidores (Excel y CSV)
+- Ruta: **Backups y Retención** (`/backups`, `BackupController::exportSensors` → `GET /backups/export-sensors`).
+- Permite descargar el padrón completo de **todos los grupos** o de **un grupo específico** en **Excel (`.xlsx`)** o **CSV (`.csv` con BOM UTF-8)**.
+- Incluye todas las columnas base (`ID`, `Nombre`, `Identificador (KEY)`, `Grupo`, `Plantilla`, `Área Común`, `Descripción`, `Latitud`, `Longitud`, `Última Lectura`, `Fecha Última Lectura`, `Próxima Medición`, `Token Público`, `Fecha Creación`) **más una columna por cada atributo dinámico personalizado** (`Lote`, `Propietario`, `Email`, `Teléfono`, etc., excluyendo claves internas como `schedule`).
+
+#### Backup histórico de fotos (.zip)
+- Ruta: **Backups y Retención** (`/backups`, `BackupController::fetchPhotoUrls`).
 - Flujo:
-  1. Seleccionar grupo (`/sensor-groups`).
+  1. Seleccionar grupo.
   2. `fetchPhotoUrls()` devuelve las URLs de fotos válidas (`foto != 'Sin Foto'` y `!= 'Expirada'`, archivo existente en disco).
   3. El **navegador del cliente** empaqueta todo en `.zip` (motor "Anti-Colapso"), descargando a la PC sin sobrecargar la red del servidor.
 - Nombrado de exportación: `{sensor_slug}_{fecha}_v{medicion_id}.jpg`.
@@ -497,7 +502,7 @@ Permite a los administradores con plan **Premium** georreferenciar sus medidores
     - Herramientas integradas en barra superior y acciones de fila:
       * **Radar Global de Anomalías:** Escanea todos los sensores analizando saltos en la tasa diaria y estancamiento.
       * **Análisis Avanzado por Sensor:** Modal interactivo con gráfico de líneas evolutivo (`Chart.js`), selector de cotas de fechas y resumen de consumo del lote.
-      * **Exportar a Excel:** Descarga inmediata en `.xlsx` respetando el 100% de los filtros activos (grupo, plantilla, foto, consumo/costo, fechas, comunidad, avisos de auditoría y campos dinámicos).
+      * **Exportar a Excel (Filtradas o Solo Seleccionadas):** Botón desplegable **Exportar a Excel ▾** en la barra superior (y botón **Exportar Seleccionados** en la barra inferior) con dos opciones explícitas: **Exportar todas las filtradas** (respetando el 100% de los filtros activos) o **Exportar solo las seleccionadas (N)** (exporta exclusivamente las filas marcadas con casillas en un archivo `mediciones_seleccionadas_...xlsx` / `.csv`).
       * **Gestor de Memorias de Filtros (`/api/measurements/filter-presets`):** Permite guardar hasta 50 combinaciones completas de filtros por usuario (sincronizadas con la cuenta en el servidor + `localStorage`), con nombre, nota opcional, fijado como favorita (`⭐`), buscador, aplicación en 1 clic desde el menú rápido **Memorias**, renombrado, sobrescritura con el filtro actual y eliminación.
       * **Botón "Repetir último filtro" (`/api/measurements/filter-presets/last`):** Cada búsqueda con filtros activos queda recordada automáticamente; al hacer clic en **Repetir último filtro** (incluso tras limpiar filtros o volver otro día) se restauran todos los criterios y el ordenamiento de la última consulta.
       * La ruta legacy `/consumptions` redirige automáticamente a `/mediciones`.
