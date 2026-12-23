@@ -105,6 +105,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/measurements/bulk-upload-photos', [MeasurementController::class, 'bulkUploadPhotos'])
         ->name('api.measurements.bulk-upload-photos');
 
+    Route::get('/measurements/filter-presets', [MeasurementController::class, 'getFilterPresets'])
+        ->name('api.measurements.filter-presets.index');
+
+    Route::post('/measurements/filter-presets', [MeasurementController::class, 'saveFilterPreset'])
+        ->name('api.measurements.filter-presets.save');
+
+    Route::post('/measurements/filter-presets/last', [MeasurementController::class, 'saveLastFilter'])
+        ->name('api.measurements.filter-presets.last');
+
+    Route::delete('/measurements/filter-presets/{presetId}', [MeasurementController::class, 'deleteFilterPreset'])
+        ->name('api.measurements.filter-presets.delete');
+
     Route::apiResource('/measurements', MeasurementController::class)
         ->except(['create', 'edit'])
         ->parameter('measurement', 'measurement')

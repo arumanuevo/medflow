@@ -453,8 +453,36 @@
                                         <span class="small fw-semibold text-primary">Criterios fijos, plantillas, auditoría y atributos dinámicos</span>
                                         <span class="badge rounded-pill bg-info text-dark d-none" id="activeAdvancedFiltersBadge">0 filtros</span>
                                     </div>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <button type="button" class="btn btn-link btn-sm text-decoration-none p-0 text-muted" id="btnToggleAdvancedHelp" title="Ver ayuda sobre cómo buscar y cruzar criterios">
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <div class="dropdown">
+                                            <button class="btn btn-sm btn-outline-primary dropdown-toggle py-1 px-2" type="button"
+                                                id="btnFilterMemoriesDropdown" data-bs-toggle="dropdown" aria-expanded="false"
+                                                title="Aplicar o gestionar tus filtros guardados en memoria">
+                                                <i class="bi bi-bookmarks-fill me-1"></i> Memorias
+                                                <span class="badge bg-primary text-white ms-1" id="filterMemoriesCountBadge">0</span>
+                                            </button>
+                                            <div class="dropdown-menu dropdown-menu-end shadow border-0 p-2" style="min-width: 310px; max-width: 380px;" aria-labelledby="btnFilterMemoriesDropdown">
+                                                <div class="d-flex justify-content-between align-items-center px-2 pb-2 mb-1 border-bottom">
+                                                    <span class="small fw-bold text-dark"><i class="bi bi-bookmarks text-primary me-1"></i> Memorias de Filtros</span>
+                                                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="btnOpenFilterMemoriesManagerFromMenu">
+                                                        <i class="bi bi-sliders"></i> Gestionar
+                                                    </button>
+                                                </div>
+                                                <div id="filterMemoriesQuickList" style="max-height: 260px; overflow-y: auto;">
+                                                    <div class="text-muted small text-center py-2">Aún no tenés filtros guardados.</div>
+                                                </div>
+                                                <div class="border-top pt-2 mt-1 d-grid">
+                                                    <button type="button" class="btn btn-sm btn-primary" id="btnSaveCurrentFromMenu">
+                                                        <i class="bi bi-bookmark-plus me-1"></i> Guardar filtro actual...
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" id="btnQuickSaveFilterMemory"
+                                            title="Guardar la combinación actual de filtros en el Gestor de Memorias">
+                                            <i class="bi bi-bookmark-plus"></i> Guardar filtro
+                                        </button>
+                                        <button type="button" class="btn btn-link btn-sm text-decoration-none p-0 text-muted ms-1" id="btnToggleAdvancedHelp" title="Ver ayuda sobre cómo buscar y cruzar criterios">
                                             <i class="bi bi-question-circle"></i> Ayuda de consulta
                                         </button>
                                     </div>
@@ -623,6 +651,11 @@
                                         <button class="btn btn-sm btn-outline-success" id="toggleCommunityFilterBtn"
                                             style="white-space:nowrap;">
                                             <i class="bi bi-tree-fill"></i> Áreas Comunes
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-primary" id="btnRepeatLastFilter" disabled
+                                            style="white-space:nowrap;"
+                                            title="Aún no hay un último filtro guardado para repetir">
+                                            <i class="bi bi-arrow-counterclockwise"></i> Repetir último filtro
                                         </button>
                                         <button class="btn btn-sm btn-secondary" id="resetFilters">
                                             <i class="bi bi-arrow-clockwise"></i> Limpiar Filtros
@@ -1492,6 +1525,78 @@
     </div>
 
     <!-- Barra de acciones flotante (se muestra al seleccionar filas) -->
+    <!-- Modal Gestor de Memorias de Filtros -->
+    <div class="modal fade" id="filterMemoriesModal" tabindex="-1" aria-labelledby="filterMemoriesModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="filterMemoriesModalLabel">
+                        <i class="bi bi-bookmarks-fill me-2"></i> Gestor de Memorias de Filtros
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body p-3 p-md-4">
+                    <!-- Guardar filtro actual -->
+                    <div class="card border-primary-subtle bg-light mb-3">
+                        <div class="card-body p-3">
+                            <h6 class="fw-bold text-primary mb-2">
+                                <i class="bi bi-bookmark-plus-fill me-1"></i> Guardar filtro actual como memoria
+                            </h6>
+                            <div class="small text-muted mb-2 p-2 bg-white border rounded" id="filterMemoryCurrentPreview">
+                                Mostrando todas las mediciones (sin filtros activos).
+                            </div>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-5">
+                                    <label for="filterMemoryNameInput" class="form-label small fw-semibold mb-1">Nombre de la memoria <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control form-control-sm" id="filterMemoryNameInput" maxlength="120"
+                                        placeholder="Ej: Barrio Talar · Consumos Negativos">
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="filterMemoryNoteInput" class="form-label small fw-semibold mb-1">Nota breve (opcional)</label>
+                                    <input type="text" class="form-control form-control-sm" id="filterMemoryNoteInput" maxlength="300"
+                                        placeholder="Ej: Revisión mensual de cierre">
+                                </div>
+                                <div class="col-md-3 d-grid">
+                                    <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnSaveFilterMemorySubmit">
+                                        <i class="bi bi-save me-1"></i> Guardar Memoria
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="filterMemoryPinnedInput">
+                                <label class="form-check-label small text-muted" for="filterMemoryPinnedInput">
+                                    <i class="bi bi-star-fill text-warning me-1"></i> Fijar como favorita (aparece primera en la lista)
+                                </label>
+                            </div>
+                            <div id="filterMemoryFeedback" class="mt-2 d-none"></div>
+                        </div>
+                    </div>
+
+                    <!-- Listado de memorias guardadas -->
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="fw-bold mb-0 text-dark">
+                            <i class="bi bi-collection me-1 text-primary"></i> Mis Memorias Guardadas (<span id="filterMemoriesModalCount">0</span>)
+                        </h6>
+                        <div class="input-group input-group-sm" style="max-width: 240px;">
+                            <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                            <input type="text" class="form-control" id="filterMemoriesSearchInput" placeholder="Buscar memoria...">
+                        </div>
+                    </div>
+
+                    <div id="filterMemoriesModalList" class="d-flex flex-column gap-2" style="max-height: 320px; overflow-y: auto;">
+                        <div class="text-center text-muted small py-4 border rounded bg-white">
+                            No tenés memorias de filtros guardadas todavía.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 d-flex justify-content-between align-items-center">
+                    <small class="text-muted"><i class="bi bi-cloud-check me-1 text-success"></i> Tus memorias se sincronizan con tu cuenta.</small>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="bulkActionsBar"
         class="position-fixed bottom-0 start-50 translate-middle-x mb-4 shadow rounded px-4 py-3 bg-white"
         style="display: none; z-index: 1050; border: 1px solid #dee2e6;">
@@ -1720,6 +1825,11 @@
                 selectAllFilteredMode = false;
 
                 updateSemanticQueryTranslation();
+
+                // Registrar automáticamente como "Último filtro" cuando hay al menos un criterio activo
+                if (typeof recordLastAppliedFilterIfActive === 'function') {
+                    recordLastAppliedFilterIfActive();
+                }
 
                 $.ajax({
                     url: '/api/measurements',
@@ -4591,6 +4701,508 @@
                 window.open(waUrl, '_blank');
                 $('#whatsappSendModal').modal('hide');
             });
+
+            // =========================================================================
+            // 🔖 GESTOR DE MEMORIAS DE FILTROS + BOTÓN "REPETIR ÚLTIMO FILTRO"
+            // =========================================================================
+            const FILTER_STORAGE_KEY = 'medflow_measurements_filter_memories_u{{ auth()->id() }}';
+            let savedFilterPresets = [];
+            let lastSavedFilter = null;
+            let lastSavedFilterHash = null;
+
+            function getAuthHeadersJson() {
+                const headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+                const token = localStorage.getItem('token');
+                if (token) headers['Authorization'] = 'Bearer ' + token;
+                return headers;
+            }
+
+            function captureCurrentFilters() {
+                return {
+                    sensor_id: $('#sensorFilter').val() || '',
+                    identifier: ($('#identifierFilter').val() || '').trim(),
+                    group_id: $('#groupFilter').val() || '',
+                    template_id: $('#templateFilter').val() || '',
+                    error_type: $('#errorFilter').val() || '',
+                    has_photo: $('#photoFilter').val() || '',
+                    consumption_type: $('#consumptionFilter').val() || '',
+                    date_from: $('#dateFrom').val() || '',
+                    date_to: $('#dateTo').val() || '',
+                    search: ($('#searchInput').val() || '').trim(),
+                    custom_field: $('#customFieldSelect').val() || '',
+                    custom_operator: $('#customOperatorSelect').val() || 'or',
+                    custom_values: ($('#customValuesInput').val() || '').trim(),
+                    is_community: !!filterOnlyCommunity,
+                    sort_field: currentSortField || 'measured_at',
+                    sort_direction: currentSortDirection || 'desc',
+                };
+            }
+
+            function hasAnyActiveFilter(f) {
+                if (!f || typeof f !== 'object') return false;
+                return !!(
+                    f.sensor_id ||
+                    f.identifier ||
+                    f.group_id ||
+                    f.template_id ||
+                    f.error_type ||
+                    f.has_photo ||
+                    f.consumption_type ||
+                    f.date_from ||
+                    f.date_to ||
+                    f.search ||
+                    f.custom_values ||
+                    f.is_community
+                );
+            }
+
+            function getCurrentSemanticSummaryPlain() {
+                return ($('#semanticQueryText').text() || '').replace(/\s+/g, ' ').trim();
+            }
+
+            function buildSuggestedPresetName(f) {
+                const parts = [];
+                if (f.group_id) {
+                    const txt = $('#groupFilter option[value="' + f.group_id + '"]').text().trim();
+                    if (txt) parts.push(txt);
+                }
+                if (f.template_id) {
+                    const txt = $('#templateFilter option[value="' + f.template_id + '"]').text().trim();
+                    if (txt) parts.push(txt);
+                }
+                if (f.is_community) parts.push('Áreas Comunes');
+                if (f.error_type) {
+                    const txt = $('#errorFilter option[value="' + f.error_type + '"]').text().trim();
+                    if (txt) parts.push(txt);
+                }
+                if (f.has_photo) {
+                    const txt = $('#photoFilter option[value="' + f.has_photo + '"]').text().trim();
+                    if (txt) parts.push(txt);
+                }
+                if (f.consumption_type) {
+                    const txt = $('#consumptionFilter option[value="' + f.consumption_type + '"]').text().trim();
+                    if (txt) parts.push(txt);
+                }
+                if (f.custom_values) {
+                    const fld = f.custom_field
+                        ? ($('#customFieldSelect option[value="' + f.custom_field + '"]').text().trim() || f.custom_field.replace(/^(meta:|data:|col:)/, ''))
+                        : 'Campo';
+                    parts.push(`${fld}: ${f.custom_values}`);
+                }
+                if (f.identifier) parts.push(`ID/Medidor: ${f.identifier}`);
+                if (f.date_from || f.date_to) {
+                    parts.push(`${f.date_from || '...'} a ${f.date_to || '...'}`);
+                }
+                return parts.length > 0 ? parts.slice(0, 3).join(' · ').substring(0, 110) : 'Mi filtro guardado';
+            }
+
+            function syncLocalFilterStorage() {
+                try {
+                    localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({
+                        presets: savedFilterPresets,
+                        last_filter: lastSavedFilter
+                    }));
+                } catch (_) {}
+            }
+
+            function hydrateLocalFilterStorage() {
+                try {
+                    const raw = localStorage.getItem(FILTER_STORAGE_KEY);
+                    if (!raw) return;
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.presets)) savedFilterPresets = parsed.presets;
+                    if (parsed && parsed.last_filter && parsed.last_filter.filters) {
+                        lastSavedFilter = parsed.last_filter;
+                        lastSavedFilterHash = JSON.stringify(lastSavedFilter.filters);
+                    }
+                } catch (_) {}
+            }
+
+            function updateRepeatLastFilterButton() {
+                const $btn = $('#btnRepeatLastFilter');
+                if (lastSavedFilter && lastSavedFilter.filters && hasAnyActiveFilter(lastSavedFilter.filters)) {
+                    $btn.prop('disabled', false);
+                    const tip = lastSavedFilter.summary
+                        ? `Repetir último filtro: ${lastSavedFilter.summary}`
+                        : 'Volver a aplicar el último filtro utilizado';
+                    $btn.attr('title', tip);
+                } else {
+                    $btn.prop('disabled', true);
+                    $btn.attr('title', 'Aún no hay un último filtro guardado para repetir');
+                }
+            }
+
+            function renderFilterMemoriesUI() {
+                const count = savedFilterPresets.length;
+                $('#filterMemoriesCountBadge').text(count);
+                $('#filterMemoriesModalCount').text(count);
+                updateRepeatLastFilterButton();
+
+                // 1. Dropdown rápido en cabecera del panel
+                const $quickList = $('#filterMemoriesQuickList');
+                if (count === 0) {
+                    $quickList.html('<div class="text-muted small text-center py-2 px-2">Aún no tenés memorias guardadas.<br><span class="text-primary">Usá "Guardar filtro" para crear una.</span></div>');
+                } else {
+                    let quickHtml = '';
+                    savedFilterPresets.forEach(p => {
+                        const pinIcon = p.pinned ? '<i class="bi bi-star-fill text-warning me-1"></i>' : '<i class="bi bi-bookmark text-primary me-1"></i>';
+                        const summaryLine = p.summary || p.note || 'Filtro personalizado';
+                        quickHtml += `
+                            <div class="d-flex align-items-center justify-content-between gap-1 px-2 py-1 rounded hover-bg-light filter-memory-quick-row" style="border-bottom: 1px solid #f1f5f9;">
+                                <button type="button" class="btn btn-link btn-sm text-start text-decoration-none p-0 flex-grow-1 text-truncate btn-apply-filter-memory"
+                                    data-preset-id="${escapeHtml(p.id)}"
+                                    title="${escapeHtml(summaryLine)}">
+                                    <div class="fw-semibold text-dark text-truncate" style="font-size: 0.8rem;">${pinIcon}${escapeHtml(p.name)}</div>
+                                    <div class="text-muted text-truncate" style="font-size: 0.7rem;">${escapeHtml(summaryLine)}</div>
+                                </button>
+                                <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 border-0 btn-delete-filter-memory"
+                                    data-preset-id="${escapeHtml(p.id)}" title="Eliminar memoria">
+                                    <i class="bi bi-trash" style="font-size: 0.75rem;"></i>
+                                </button>
+                            </div>
+                        `;
+                    });
+                    $quickList.html(quickHtml);
+                }
+
+                // 2. Lista completa dentro del Modal Gestor
+                const query = ($('#filterMemoriesSearchInput').val() || '').toLowerCase().trim();
+                const filtered = savedFilterPresets.filter(p => {
+                    if (!query) return true;
+                    return (p.name || '').toLowerCase().includes(query)
+                        || (p.note || '').toLowerCase().includes(query)
+                        || (p.summary || '').toLowerCase().includes(query);
+                });
+
+                const $modalList = $('#filterMemoriesModalList');
+                if (filtered.length === 0) {
+                    $modalList.html(`<div class="text-center text-muted small py-4 border rounded bg-white">${count === 0 ? 'No tenés memorias de filtros guardadas todavía.' : 'Ninguna memoria coincide con tu búsqueda.'}</div>`);
+                    return;
+                }
+
+                let modalHtml = '';
+                filtered.forEach(p => {
+                    const starClass = p.pinned ? 'btn-warning text-dark' : 'btn-outline-secondary';
+                    const starTitle = p.pinned ? 'Quitar de favoritas' : 'Fijar como favorita';
+                    const noteHtml = p.note ? `<div class="small text-secondary"><i class="bi bi-sticky me-1"></i>${escapeHtml(p.note)}</div>` : '';
+                    const summaryHtml = p.summary ? `<div class="small text-muted mt-1" style="font-size: 0.76rem; line-height: 1.35;">${escapeHtml(p.summary)}</div>` : '';
+
+                    modalHtml += `
+                        <div class="card border shadow-sm">
+                            <div class="card-body p-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div class="flex-grow-1" style="min-width: 220px;">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="fw-bold text-dark">${p.pinned ? '<i class="bi bi-star-fill text-warning me-1"></i>' : ''}${escapeHtml(p.name)}</span>
+                                    </div>
+                                    ${noteHtml}
+                                    ${summaryHtml}
+                                </div>
+                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    <button type="button" class="btn btn-sm btn-primary btn-apply-filter-memory" data-preset-id="${escapeHtml(p.id)}" title="Aplicar esta memoria ahora">
+                                        <i class="bi bi-play-fill"></i> Aplicar
+                                    </button>
+                                    <button type="button" class="btn btn-sm ${starClass} btn-pin-filter-memory" data-preset-id="${escapeHtml(p.id)}" title="${starTitle}">
+                                        <i class="bi bi-star${p.pinned ? '-fill' : ''}"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-info btn-overwrite-filter-memory" data-preset-id="${escapeHtml(p.id)}" title="Actualizar esta memoria con el filtro actual del panel">
+                                        <i class="bi bi-arrow-repeat"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary btn-rename-filter-memory" data-preset-id="${escapeHtml(p.id)}" title="Renombrar esta memoria">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger btn-delete-filter-memory" data-preset-id="${escapeHtml(p.id)}" title="Eliminar memoria">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                $modalList.html(modalHtml);
+            }
+
+            function loadFilterPresetsFromServer() {
+                $.ajax({
+                    url: '/api/measurements/filter-presets',
+                    type: 'GET',
+                    headers: getAuthHeadersJson(),
+                    success: function (res) {
+                        if (res && res.success) {
+                            savedFilterPresets = Array.isArray(res.presets) ? res.presets : [];
+                            if (res.last_filter && res.last_filter.filters) {
+                                lastSavedFilter = res.last_filter;
+                                lastSavedFilterHash = JSON.stringify(lastSavedFilter.filters);
+                            }
+                            syncLocalFilterStorage();
+                            renderFilterMemoriesUI();
+                        }
+                    }
+                });
+            }
+
+            function recordLastAppliedFilterIfActive() {
+                const snap = captureCurrentFilters();
+                if (!hasAnyActiveFilter(snap)) return;
+
+                const hash = JSON.stringify(snap);
+                if (hash === lastSavedFilterHash) return;
+
+                const summary = getCurrentSemanticSummaryPlain();
+                lastSavedFilterHash = hash;
+                lastSavedFilter = {
+                    filters: snap,
+                    summary: summary,
+                    saved_at: new Date().toISOString()
+                };
+                syncLocalFilterStorage();
+                updateRepeatLastFilterButton();
+
+                $.ajax({
+                    url: '/api/measurements/filter-presets/last',
+                    type: 'POST',
+                    headers: getAuthHeadersJson(),
+                    data: JSON.stringify({ filters: snap, summary: summary }),
+                    success: function (res) {
+                        if (res && res.success && res.last_filter) {
+                            lastSavedFilter = res.last_filter;
+                            syncLocalFilterStorage();
+                            updateRepeatLastFilterButton();
+                        }
+                    }
+                });
+            }
+
+            function applyFilterSnapshot(f) {
+                if (!f || typeof f !== 'object') return;
+
+                $('#sensorFilter').val(f.sensor_id || '');
+                $('#identifierFilter').val(f.identifier || '');
+                $('#groupFilter').val(f.group_id || '');
+                $('#templateFilter').val(f.template_id || '');
+                $('#errorFilter').val(f.error_type || '');
+                $('#photoFilter').val(f.has_photo || '');
+                $('#consumptionFilter').val(f.consumption_type || '');
+                $('#dateFrom').val(f.date_from || '');
+                $('#dateTo').val(f.date_to || '');
+                if ($('#searchInput').length) {
+                    $('#searchInput').val(f.search || '');
+                }
+
+                // Asegurar que la opción de Campo / Columna exista antes de asignarla (se sincronizará tras la respuesta)
+                const desiredCustomField = f.custom_field || '';
+                if (desiredCustomField && $('#customFieldSelect option[value="' + desiredCustomField.replace(/"/g, '\\"') + '"]').length === 0) {
+                    const fallbackLabel = desiredCustomField.replace(/^(meta:|data:|col:)/, '').replace(/_/g, ' ');
+                    $('#customFieldSelect').append(`<option value="${escapeHtml(desiredCustomField)}">${escapeHtml(fallbackLabel)}</option>`);
+                }
+                $('#customFieldSelect').val(desiredCustomField);
+                $('#customOperatorSelect').val(f.custom_operator || 'or');
+                $('#customValuesInput').val(f.custom_values || '');
+
+                filterOnlyCommunity = !!f.is_community;
+                if (filterOnlyCommunity) {
+                    $('#toggleCommunityFilterBtn').removeClass('btn-outline-success').addClass('btn-success').html('<i class="bi bi-tree-fill"></i> Áreas Comunes (Activo)');
+                } else {
+                    $('#toggleCommunityFilterBtn').removeClass('btn-success').addClass('btn-outline-success').html('<i class="bi bi-tree-fill"></i> Áreas Comunes');
+                }
+
+                if (f.sort_field) currentSortField = f.sort_field;
+                if (f.sort_direction) currentSortDirection = f.sort_direction;
+
+                updateSemanticQueryTranslation();
+                currentPage = 1;
+                loadMeasurements();
+            }
+
+            function openFilterMemoriesModal(focusSave = false) {
+                const snap = captureCurrentFilters();
+                const summary = getCurrentSemanticSummaryPlain();
+                $('#filterMemoryFeedback').addClass('d-none').empty();
+
+                if (hasAnyActiveFilter(snap)) {
+                    $('#filterMemoryCurrentPreview').html(`<strong class="text-primary">Filtro activo:</strong> ${escapeHtml(summary)}`);
+                    $('#filterMemoryNameInput').val(buildSuggestedPresetName(snap));
+                } else {
+                    $('#filterMemoryCurrentPreview').html('<span class="text-muted">Actualmente no hay filtros activos en el panel. Seleccioná algún criterio primero para guardarlo.</span>');
+                    $('#filterMemoryNameInput').val('');
+                }
+                $('#filterMemoryNoteInput').val('');
+                $('#filterMemoryPinnedInput').prop('checked', false);
+
+                renderFilterMemoriesUI();
+                $('#filterMemoriesModal').modal('show');
+                if (focusSave) {
+                    setTimeout(() => {
+                        $('#filterMemoryNameInput').focus().select();
+                    }, 250);
+                }
+            }
+
+            function saveFilterPresetRequest(payload, onSuccess) {
+                $.ajax({
+                    url: '/api/measurements/filter-presets',
+                    type: 'POST',
+                    headers: getAuthHeadersJson(),
+                    data: JSON.stringify(payload),
+                    success: function (res) {
+                        if (res && res.success) {
+                            savedFilterPresets = Array.isArray(res.presets) ? res.presets : savedFilterPresets;
+                            syncLocalFilterStorage();
+                            renderFilterMemoriesUI();
+                            if (typeof onSuccess === 'function') onSuccess(res);
+                        } else {
+                            alert(res?.message || 'No se pudo guardar la memoria de filtro.');
+                        }
+                    },
+                    error: function (xhr) {
+                        const msg = xhr.responseJSON?.message || 'Error al guardar la memoria de filtro.';
+                        $('#filterMemoryFeedback').removeClass('d-none').html(`<div class="alert alert-danger py-1 px-2 small mb-0">${escapeHtml(msg)}</div>`);
+                    }
+                });
+            }
+
+            $('#btnQuickSaveFilterMemory, #btnSaveCurrentFromMenu').click(function () {
+                openFilterMemoriesModal(true);
+            });
+
+            $('#btnOpenFilterMemoriesManagerFromMenu').click(function () {
+                openFilterMemoriesModal(false);
+            });
+
+            $('#btnRepeatLastFilter').click(function () {
+                if (!lastSavedFilter || !lastSavedFilter.filters || !hasAnyActiveFilter(lastSavedFilter.filters)) {
+                    return;
+                }
+                applyFilterSnapshot(lastSavedFilter.filters);
+            });
+
+            $('#filterMemoriesSearchInput').on('input', function () {
+                renderFilterMemoriesUI();
+            });
+
+            $('#btnSaveFilterMemorySubmit').click(function () {
+                const snap = captureCurrentFilters();
+                const name = ($('#filterMemoryNameInput').val() || '').trim();
+                const note = ($('#filterMemoryNoteInput').val() || '').trim();
+                const pinned = $('#filterMemoryPinnedInput').is(':checked');
+
+                if (!hasAnyActiveFilter(snap)) {
+                    $('#filterMemoryFeedback').removeClass('d-none').html('<div class="alert alert-warning py-1 px-2 small mb-0">Aplicá o seleccioná al menos un filtro en el panel antes de guardarlo en memoria.</div>');
+                    return;
+                }
+                if (!name) {
+                    $('#filterMemoryFeedback').removeClass('d-none').html('<div class="alert alert-warning py-1 px-2 small mb-0">Ingresá un nombre para identificar esta memoria de filtro.</div>');
+                    $('#filterMemoryNameInput').focus();
+                    return;
+                }
+
+                const $btn = $(this);
+                $btn.prop('disabled', true);
+                saveFilterPresetRequest({
+                    name: name,
+                    note: note,
+                    pinned: pinned,
+                    filters: snap,
+                    summary: getCurrentSemanticSummaryPlain()
+                }, function () {
+                    $btn.prop('disabled', false);
+                    $('#filterMemoryNameInput').val('');
+                    $('#filterMemoryNoteInput').val('');
+                    $('#filterMemoryPinnedInput').prop('checked', false);
+                    $('#filterMemoryFeedback').removeClass('d-none').html('<div class="alert alert-success py-1 px-2 small mb-0"><i class="bi bi-check-circle me-1"></i> Memoria guardada correctamente.</div>');
+                });
+                setTimeout(() => $btn.prop('disabled', false), 1500);
+            });
+
+            $(document).on('click', '.btn-apply-filter-memory', function () {
+                const id = $(this).data('preset-id');
+                const preset = savedFilterPresets.find(p => p.id === id);
+                if (!preset || !preset.filters) return;
+                applyFilterSnapshot(preset.filters);
+                $('#filterMemoriesModal').modal('hide');
+            });
+
+            $(document).on('click', '.btn-pin-filter-memory', function () {
+                const id = $(this).data('preset-id');
+                const preset = savedFilterPresets.find(p => p.id === id);
+                if (!preset) return;
+                saveFilterPresetRequest({
+                    id: preset.id,
+                    name: preset.name,
+                    note: preset.note || '',
+                    pinned: !preset.pinned,
+                    filters: preset.filters,
+                    summary: preset.summary || ''
+                });
+            });
+
+            $(document).on('click', '.btn-overwrite-filter-memory', function () {
+                const id = $(this).data('preset-id');
+                const preset = savedFilterPresets.find(p => p.id === id);
+                if (!preset) return;
+                const snap = captureCurrentFilters();
+                if (!hasAnyActiveFilter(snap)) {
+                    alert('Seleccioná al menos un filtro activo en el panel antes de actualizar esta memoria.');
+                    return;
+                }
+                if (!confirm(`¿Reemplazar los criterios de "${preset.name}" por el filtro actualmente seleccionado en el panel?`)) {
+                    return;
+                }
+                saveFilterPresetRequest({
+                    id: preset.id,
+                    name: preset.name,
+                    note: preset.note || '',
+                    pinned: !!preset.pinned,
+                    filters: snap,
+                    summary: getCurrentSemanticSummaryPlain()
+                }, function () {
+                    $('#filterMemoryFeedback').removeClass('d-none').html(`<div class="alert alert-success py-1 px-2 small mb-0"><i class="bi bi-check-circle me-1"></i> Memoria "${escapeHtml(preset.name)}" actualizada con el filtro actual.</div>`);
+                });
+            });
+
+            $(document).on('click', '.btn-rename-filter-memory', function () {
+                const id = $(this).data('preset-id');
+                const preset = savedFilterPresets.find(p => p.id === id);
+                if (!preset) return;
+                const newName = prompt('Nuevo nombre para esta memoria de filtro:', preset.name);
+                if (!newName || !newName.trim() || newName.trim() === preset.name) return;
+                saveFilterPresetRequest({
+                    id: preset.id,
+                    name: newName.trim().substring(0, 120),
+                    note: preset.note || '',
+                    pinned: !!preset.pinned,
+                    filters: preset.filters,
+                    summary: preset.summary || ''
+                });
+            });
+
+            $(document).on('click', '.btn-delete-filter-memory', function (e) {
+                e.stopPropagation();
+                const id = $(this).data('preset-id');
+                const preset = savedFilterPresets.find(p => p.id === id);
+                if (!preset) return;
+                if (!confirm(`¿Eliminar la memoria de filtro "${preset.name}"?`)) return;
+
+                $.ajax({
+                    url: `/api/measurements/filter-presets/${encodeURIComponent(id)}`,
+                    type: 'DELETE',
+                    headers: getAuthHeadersJson(),
+                    success: function (res) {
+                        if (res && res.success) {
+                            savedFilterPresets = Array.isArray(res.presets) ? res.presets : savedFilterPresets.filter(p => p.id !== id);
+                            syncLocalFilterStorage();
+                            renderFilterMemoriesUI();
+                        }
+                    },
+                    error: function () {
+                        alert('Error al eliminar la memoria de filtro.');
+                    }
+                });
+            });
+
+            // Hidratar inmediatamente desde localStorage y sincronizar con el servidor
+            hydrateLocalFilterStorage();
+            renderFilterMemoriesUI();
+            loadFilterPresetsFromServer();
 
             // Leer parámetros de la URL para filtros o apertura automática de auditoría
             const urlParams = new URLSearchParams(window.location.search);

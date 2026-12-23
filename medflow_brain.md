@@ -498,6 +498,8 @@ Permite a los administradores con plan **Premium** georreferenciar sus medidores
       * **Radar Global de Anomalías:** Escanea todos los sensores analizando saltos en la tasa diaria y estancamiento.
       * **Análisis Avanzado por Sensor:** Modal interactivo con gráfico de líneas evolutivo (`Chart.js`), selector de cotas de fechas y resumen de consumo del lote.
       * **Exportar a Excel:** Descarga inmediata en `.xlsx` respetando el 100% de los filtros activos (grupo, plantilla, foto, consumo/costo, fechas, comunidad, avisos de auditoría y campos dinámicos).
+      * **Gestor de Memorias de Filtros (`/api/measurements/filter-presets`):** Permite guardar hasta 50 combinaciones completas de filtros por usuario (sincronizadas con la cuenta en el servidor + `localStorage`), con nombre, nota opcional, fijado como favorita (`⭐`), buscador, aplicación en 1 clic desde el menú rápido **Memorias**, renombrado, sobrescritura con el filtro actual y eliminación.
+      * **Botón "Repetir último filtro" (`/api/measurements/filter-presets/last`):** Cada búsqueda con filtros activos queda recordada automáticamente; al hacer clic en **Repetir último filtro** (incluso tras limpiar filtros o volver otro día) se restauran todos los criterios y el ordenamiento de la última consulta.
       * La ruta legacy `/consumptions` redirige automáticamente a `/mediciones`.
 
 2. **Asistente de Carga Masiva de Fotos (`/api/measurements/bulk-upload-photos`):**

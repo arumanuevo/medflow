@@ -2655,4 +2655,238 @@ class MeasurementController extends Controller
         ]);
     }
 
+    // =========================================================================
+    // MEMORIAS DE FILTROS Y ÚLTIMO FILTRO APLICADO (por usuario, sin migraciones)
+    // =========================================================================
+
+    private function getFilterPresetsFilePath(int $userId): string
+    {
+        $dir = storage_path('app/filter_presets');
+        if (!file_exists($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        return $dir . DIRECTORY_SEPARATOR . "measurements_user_{$userId}.json";
+    }
+
+    private function readUserFilterPresetsStore(int $userId): array
+    {
+        $path = $this->getFilterPresetsFilePath($userId);
+        if (!file_exists($path)) {
+            return ['presets' => [], 'last_filter' => null];
+        }
+        $raw = @file_get_contents($path);
+        $decoded = $raw ? json_decode($raw, true) : null;
+        if (!is_array($decoded)) {
+            return ['presets' => [], 'last_filter' => null];
+        }
+        return [
+            'presets' => isset($decoded['presets']) && is_array($decoded['presets']) ? array_values($decoded['presets']) : [],
+            'last_filter' => isset($decoded['last_filter']) && is_array($decoded['last_filter']) ? $decoded['last_filter'] : null,
+        ];
+    }
+
+    private function writeUserFilterPresetsStore(int $userId, array $store): void
+    {
+        $path = $this->getFilterPresetsFilePath($userId);
+        @file_put_contents($path, json_encode($store, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX);
+    }
+
+    private function sanitizeMeasurementFiltersPayload($rawFilters): array
+    {
+        if (!is_array($rawFilters)) {
+            return [];
+        }
+        $allowedKeys = [
+            'sensor_id',
+            'identifier',
+            'group_id',
+            'template_id',
+            'error_type',
+            'has_photo',
+            'consumption_type',
+            'date_from',
+            'date_to',
+            'search',
+            'custom_field',
+            'custom_operator',
+            'custom_values',
+            'is_community',
+            'sort_field',
+            'sort_direction',
+        ];
+        $clean = [];
+        foreach ($allowedKeys as $key) {
+            if (!array_key_exists($key, $rawFilters)) {
+                continue;
+            }
+            if ($key === 'is_community') {
+                $clean[$key] = filter_var($rawFilters[$key], FILTER_VALIDATE_BOOLEAN);
+            } else {
+                $val = $rawFilters[$key];
+                $clean[$key] = is_scalar($val) ? mb_substr(trim((string) $val), 0, 500) : '';
+            }
+        }
+        return $clean;
+    }
+
+    /**
+     * Devuelve todas las memorias de filtros guardadas del usuario y el último filtro aplicado.
+     */
+    public function getFilterPresets(Request $request)
+    {
+        $user = $request->user();
+        $store = $this->readUserFilterPresetsStore((int) $user->id);
+
+        return response()->json([
+            'success' => true,
+            'presets' => $store['presets'],
+            'last_filter' => $store['last_filter'],
+        ]);
+    }
+
+    /**
+     * Crea o actualiza una memoria de filtro del usuario (nombre, nota, fijado o criterios).
+     */
+    public function saveFilterPreset(Request $request)
+    {
+        $request->validate([
+            'id' => 'nullable|string|max:80',
+            'name' => 'required|string|max:120',
+            'note' => 'nullable|string|max:300',
+            'pinned' => 'nullable|boolean',
+            'filters' => 'required|array',
+            'summary' => 'nullable|string|max:600',
+        ]);
+
+        $user = $request->user();
+        $store = $this->readUserFilterPresetsStore((int) $user->id);
+        $presets = $store['presets'];
+
+        $presetId = trim((string) $request->input('id', ''));
+        $name = trim((string) $request->input('name'));
+        $note = trim((string) $request->input('note', ''));
+        $summary = trim((string) $request->input('summary', ''));
+        $filters = $this->sanitizeMeasurementFiltersPayload($request->input('filters', []));
+        $nowStr = Carbon::now()->toIso8601String();
+
+        $updated = false;
+        if ($presetId !== '') {
+            foreach ($presets as &$p) {
+                if (($p['id'] ?? '') === $presetId) {
+                    $p['name'] = $name;
+                    if ($request->has('note')) {
+                        $p['note'] = $note;
+                    }
+                    if ($request->has('pinned')) {
+                        $p['pinned'] = $request->boolean('pinned');
+                    }
+                    $p['filters'] = $filters;
+                    if ($summary !== '') {
+                        $p['summary'] = $summary;
+                    }
+                    $p['updated_at'] = $nowStr;
+                    $updated = true;
+                    break;
+                }
+            }
+            unset($p);
+        }
+
+        if (!$updated) {
+            if (count($presets) >= 50) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Alcanzaste el límite de 50 memorias de filtros guardadas. Eliminá alguna para crear una nueva.',
+                ], 422);
+            }
+            $presetId = 'flt_' . bin2hex(random_bytes(6));
+            array_unshift($presets, [
+                'id' => $presetId,
+                'name' => $name,
+                'note' => $note,
+                'pinned' => $request->boolean('pinned', false),
+                'filters' => $filters,
+                'summary' => $summary,
+                'created_at' => $nowStr,
+                'updated_at' => $nowStr,
+            ]);
+        }
+
+        // Ordenar: fijadas primero, luego por fecha de actualización descendente
+        usort($presets, function ($a, $b) {
+            $pinA = !empty($a['pinned']) ? 1 : 0;
+            $pinB = !empty($b['pinned']) ? 1 : 0;
+            if ($pinA !== $pinB) {
+                return $pinB <=> $pinA;
+            }
+            return strcmp((string) ($b['updated_at'] ?? ''), (string) ($a['updated_at'] ?? ''));
+        });
+
+        $store['presets'] = array_values($presets);
+        $this->writeUserFilterPresetsStore((int) $user->id, $store);
+
+        return response()->json([
+            'success' => true,
+            'message' => $updated ? 'Memoria de filtro actualizada.' : 'Memoria de filtro guardada.',
+            'preset_id' => $presetId,
+            'presets' => $store['presets'],
+        ]);
+    }
+
+    /**
+     * Elimina una memoria de filtro guardada del usuario.
+     */
+    public function deleteFilterPreset(Request $request, string $presetId)
+    {
+        $user = $request->user();
+        $store = $this->readUserFilterPresetsStore((int) $user->id);
+
+        $beforeCount = count($store['presets']);
+        $store['presets'] = array_values(array_filter($store['presets'], function ($p) use ($presetId) {
+            return ($p['id'] ?? '') !== $presetId;
+        }));
+
+        if (count($store['presets']) === $beforeCount) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No se encontró la memoria de filtro solicitada.',
+            ], 404);
+        }
+
+        $this->writeUserFilterPresetsStore((int) $user->id, $store);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Memoria de filtro eliminada.',
+            'presets' => $store['presets'],
+        ]);
+    }
+
+    /**
+     * Guarda el último filtro aplicado por el usuario para el botón "Repetir último filtro".
+     */
+    public function saveLastFilter(Request $request)
+    {
+        $request->validate([
+            'filters' => 'required|array',
+            'summary' => 'nullable|string|max:600',
+        ]);
+
+        $user = $request->user();
+        $store = $this->readUserFilterPresetsStore((int) $user->id);
+
+        $store['last_filter'] = [
+            'filters' => $this->sanitizeMeasurementFiltersPayload($request->input('filters', [])),
+            'summary' => trim((string) $request->input('summary', '')),
+            'saved_at' => Carbon::now()->toIso8601String(),
+        ];
+
+        $this->writeUserFilterPresetsStore((int) $user->id, $store);
+
+        return response()->json([
+            'success' => true,
+            'last_filter' => $store['last_filter'],
+        ]);
+    }
+
 }
