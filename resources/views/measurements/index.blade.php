@@ -356,53 +356,103 @@
                                     style="font-size: 0.72rem; padding: 0.25em 0.55em;">0</span>
                             </h5>
 
-                            <div class="card-header-tools d-flex align-items-center flex-wrap gap-1 gap-md-2 justify-content-end">
-                                @if($canImportMeasurements ?? false)
-                                    <a href="{{ route('measurements.bulk-import') }}" class="btn btn-warning btn-sm fw-semibold" title="Importar mediciones masivamente desde Excel o CSV">
-                                        <i class="bi bi-file-earmark-arrow-up me-1"></i> Importar Mediciones
-                                    </a>
-                                @else
-                                    <button type="button" class="btn btn-outline-warning btn-sm"
-                                        title="Importación masiva de mediciones disponible en Plan Premium"
-                                        onclick="alert('La importación masiva de mediciones desde Excel/CSV es una funcionalidad exclusiva del Plan Premium. Puedes mejorar tu plan desde Mi Perfil.');">
-                                        <i class="bi bi-lock-fill me-1"></i> Importar Mediciones
+                            <div class="card-header-tools d-flex align-items-center gap-2 justify-content-end">
+                                <!-- MENÚ UNIFICADO DE ACCIONES (mismo estilo que Medidores) -->
+                                <div class="btn-group">
+                                    <button type="button" class="btn btn-light btn-sm dropdown-toggle d-inline-flex align-items-center gap-1 fw-semibold"
+                                        id="measurementsActionsDropdown" data-bs-toggle="dropdown" aria-expanded="false"
+                                        title="Acciones de mediciones, exportación, auditoría e importación">
+                                        <i class="bi bi-plus-circle"></i>
+                                        <span>Acciones</span>
+                                        <span id="actionsAuditPill" class="badge rounded-pill bg-danger text-white d-none" style="font-size: 0.65rem;">0</span>
                                     </button>
-                                @endif
-                                <button class="btn btn-warning btn-sm" id="btnOpenGlobalRadar" title="Escanear anomalías en todos los medidores">
-                                    <i class="bi bi-radar me-1"></i> Radar Global
-                                </button>
-                                <button class="btn btn-info text-white btn-sm" id="btnBulkUploadPhotos" title="Subir lote de fotos o archivo .ZIP">
-                                    <i class="bi bi-cloud-arrow-up me-1"></i> Carga Masiva Fotos
-                                </button>
-                                <div class="btn-group btn-group-sm" role="group">
-                                    <button type="button" class="btn btn-success btn-sm" id="btnExportExcel" title="Exportar mediciones a Excel (.xlsx / .csv)">
-                                        <i class="bi bi-file-earmark-excel me-1"></i> Exportar a Excel
-                                    </button>
-                                    <button type="button" class="btn btn-success btn-sm dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Elegir entre exportar filtradas o solo seleccionadas">
-                                        <span class="visually-hidden">Opciones de exportación</span>
-                                    </button>
-                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                                    <ul class="dropdown-menu dropdown-menu-end shadow border-0 py-2" aria-labelledby="measurementsActionsDropdown" style="min-width: 265px; font-size: 0.84rem;">
+                                        <li><h6 class="dropdown-header text-uppercase text-muted py-1" style="font-size: 0.68rem;">Carga e Importación</h6></li>
                                         <li>
-                                            <button type="button" class="dropdown-item small" id="btnExportExcelAllFiltered">
-                                                <i class="bi bi-funnel-fill text-primary me-2"></i> Exportar todas las filtradas
+                                            @if($canImportMeasurements ?? false)
+                                                <a href="{{ route('measurements.bulk-import') }}" class="dropdown-item py-2 d-flex align-items-center gap-2">
+                                                    <i class="bi bi-file-earmark-arrow-up text-warning fs-6"></i>
+                                                    <span>Importar Mediciones</span>
+                                                </a>
+                                            @else
+                                                <button type="button" class="dropdown-item py-2 d-flex justify-content-between align-items-center text-muted"
+                                                    onclick="alert('La importación masiva de mediciones desde Excel/CSV es una funcionalidad exclusiva del Plan Premium. Puedes mejorar tu plan desde Mi Perfil.');">
+                                                    <span class="d-flex align-items-center gap-2"><i class="bi bi-lock-fill text-muted"></i> Importar Mediciones</span>
+                                                    <span class="badge bg-warning text-dark" style="font-size: 0.65rem;">Premium</span>
+                                                </button>
+                                            @endif
+                                        </li>
+                                        <li>
+                                            <button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2" id="btnBulkUploadPhotos">
+                                                <i class="bi bi-cloud-arrow-up text-info fs-6"></i>
+                                                <span>Carga Masiva Fotos</span>
+                                            </button>
+                                        </li>
+
+                                        <li><hr class="dropdown-divider my-1"></li>
+                                        <li><h6 class="dropdown-header text-uppercase text-muted py-1" style="font-size: 0.68rem;">Exportación</h6></li>
+                                        <li>
+                                            <button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2" id="btnExportExcelAllFiltered">
+                                                <i class="bi bi-file-earmark-excel text-success fs-6"></i>
+                                                <span>Exportar a Excel (Filtradas)</span>
                                             </button>
                                         </li>
                                         <li>
-                                            <button type="button" class="dropdown-item small" id="btnExportExcelSelected" disabled>
-                                                <i class="bi bi-check2-square text-success me-2"></i> Exportar solo las seleccionadas
-                                                <span class="badge bg-secondary ms-1" id="exportSelectedCountBadge">0</span>
+                                            <button type="button" class="dropdown-item py-2 d-flex justify-content-between align-items-center" id="btnExportExcelSelected" disabled>
+                                                <span class="d-flex align-items-center gap-2">
+                                                    <i class="bi bi-check2-square text-success fs-6"></i>
+                                                    <span>Exportar Seleccionadas</span>
+                                                </span>
+                                                <span class="badge bg-secondary rounded-pill" id="exportSelectedCountBadge">0</span>
+                                            </button>
+                                        </li>
+
+                                        <li><hr class="dropdown-divider my-1"></li>
+                                        <li><h6 class="dropdown-header text-uppercase text-muted py-1" style="font-size: 0.68rem;">Auditoría y Control</h6></li>
+                                        <li>
+                                            <button type="button" class="dropdown-item py-2 d-flex justify-content-between align-items-center" id="toggleErrors">
+                                                <span class="d-flex align-items-center gap-2">
+                                                    <i class="bi bi-shield-exclamation text-danger fs-6" id="toggleErrorsIcon"></i>
+                                                    <span id="toggleErrorsText">Auditoría</span>
+                                                </span>
+                                                <span id="auditBadge" class="badge rounded-pill d-none" style="font-size: 0.68rem;"></span>
+                                            </button>
+                                        </li>
+                                        <li>
+                                            <button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2" id="btnOpenGlobalRadar">
+                                                <i class="bi bi-radar text-warning fs-6"></i>
+                                                <span>Radar Global</span>
+                                            </button>
+                                        </li>
+                                        <li>
+                                            <a href="{{ route('sensor-groups.index') }}" class="dropdown-item py-2 d-flex align-items-center gap-2">
+                                                <i class="bi bi-folder2-open text-primary fs-6"></i>
+                                                <span>Ver Grupos</span>
+                                            </a>
+                                        </li>
+
+                                        <li><hr class="dropdown-divider my-1"></li>
+                                        <li>
+                                            <button type="button" class="dropdown-item py-2 text-danger d-flex justify-content-between align-items-center" id="btnBulkDeleteFromMenu" disabled>
+                                                <span class="d-flex align-items-center gap-2">
+                                                    <i class="bi bi-trash fs-6"></i>
+                                                    <span>Eliminar Seleccionadas</span>
+                                                </span>
+                                                <span class="badge bg-secondary rounded-pill" id="deleteSelectedMenuCountBadge">0</span>
+                                            </button>
+                                        </li>
+                                        <li>
+                                            <button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2" id="btnRefreshMeasurementsMenu">
+                                                <i class="bi bi-arrow-clockwise text-secondary fs-6"></i>
+                                                <span>Recargar</span>
                                             </button>
                                         </li>
                                     </ul>
                                 </div>
-                                <button class="btn btn-outline-light btn-sm d-inline-flex align-items-center" id="toggleErrors" title="Mostrar u ocultar auditoría de errores">
-                                    <i class="bi bi-shield-exclamation me-1" id="toggleErrorsIcon"></i>
-                                    <span id="toggleErrorsText">Auditoría</span>
-                                    <span id="auditBadge" class="badge rounded-pill ms-1 d-none" style="font-size: 0.65rem;"></span>
+
+                                <button type="button" class="btn btn-light btn-sm" id="btnRefreshMeasurementsSmall" title="Recargar mediciones">
+                                    <i class="bi bi-arrow-clockwise"></i>
                                 </button>
-                                <a href="{{ route('sensor-groups.index') }}" class="btn btn-light btn-sm" title="Ir al listado y gestión de Grupos de Medidores">
-                                    <i class="bi bi-folder2-open me-1"></i> Ver Grupos
-                                </a>
                             </div>
                         </div>
                     </div>
@@ -1992,38 +2042,46 @@
                 $('#errorFilter option[value="inconsistent_date"]').text(`Aviso Fecha (${dateCount})`);
                 $('#errorFilter option[value="first_measurement"]').text(`1ra Medición (${firstCount})`);
 
-                // Actualizar botón de Auditoría en la barra superior con diseño llamativo pero elegante
+                // Actualizar ítem de Auditoría dentro del menú Acciones + indicador discreto en el botón Acciones
                 if (negCount > 0) {
                     $('#toggleErrors')
-                        .removeClass('btn-outline-light btn-warning text-dark')
-                        .addClass('btn-danger text-white pulse-audit-btn')
                         .attr('title', `Atención: Hay ${negCount} consumo(s) negativo(s) pendientes de revisión`);
-                    $('#toggleErrorsIcon').removeClass('bi-exclamation-triangle bi-shield-check').addClass('bi-exclamation-octagon-fill');
+                    $('#toggleErrorsIcon')
+                        .removeClass('bi-exclamation-triangle-fill bi-shield-check text-warning text-success')
+                        .addClass('bi-exclamation-octagon-fill text-danger');
                     $('#auditBadge')
-                        .removeClass('d-none bg-dark text-white bg-success text-white')
-                        .addClass('bg-white text-danger fw-bold shadow-sm')
+                        .removeClass('d-none bg-warning text-dark bg-success text-white')
+                        .addClass('bg-danger text-white fw-semibold')
                         .html(`<i class="bi bi-exclamation-circle-fill me-1"></i>${negCount} crítico(s)`);
+                    $('#actionsAuditPill')
+                        .removeClass('d-none bg-warning text-dark')
+                        .addClass('bg-danger text-white')
+                        .text(negCount);
                 } else if (dateCount > 0) {
                     $('#toggleErrors')
-                        .removeClass('btn-outline-light btn-danger text-white pulse-audit-btn')
-                        .addClass('btn-warning text-dark')
                         .attr('title', `Aviso: Hay ${dateCount} fecha(s) desfasada(s)`);
-                    $('#toggleErrorsIcon').removeClass('bi-exclamation-octagon-fill bi-shield-check').addClass('bi-exclamation-triangle-fill');
+                    $('#toggleErrorsIcon')
+                        .removeClass('bi-exclamation-octagon-fill bi-shield-check text-danger text-success')
+                        .addClass('bi-exclamation-triangle-fill text-warning');
                     $('#auditBadge')
-                        .removeClass('d-none bg-white text-danger bg-success text-white')
-                        .addClass('bg-dark text-white fw-bold shadow-sm')
+                        .removeClass('d-none bg-danger text-white bg-success')
+                        .addClass('bg-warning text-dark fw-semibold')
                         .text(`${dateCount} aviso(s)`);
+                    $('#actionsAuditPill')
+                        .removeClass('d-none bg-danger text-white')
+                        .addClass('bg-warning text-dark')
+                        .text(dateCount);
                 } else {
                     $('#toggleErrors')
-                        .removeClass('btn-danger text-white btn-warning text-dark pulse-audit-btn')
-                        .addClass('btn-outline-light text-white')
                         .attr('title', 'Todas las mediciones son consistentes y válidas');
-                    $('#toggleErrorsIcon').removeClass('bi-exclamation-octagon-fill bi-exclamation-triangle-fill').addClass('bi-shield-check');
+                    $('#toggleErrorsIcon')
+                        .removeClass('bi-exclamation-octagon-fill bi-exclamation-triangle-fill text-danger text-warning')
+                        .addClass('bi-shield-check text-success');
                     $('#auditBadge')
-                        .removeClass('bg-white text-danger bg-dark text-white')
-                        .addClass('bg-success text-white fw-semibold shadow-sm')
-                        .html('<i class="bi bi-check-lg"></i> OK')
-                        .removeClass('d-none');
+                        .removeClass('d-none bg-danger bg-warning text-dark')
+                        .addClass('bg-success text-white fw-semibold')
+                        .html('<i class="bi bi-check-lg"></i> OK');
+                    $('#actionsAuditPill').addClass('d-none').text('0');
                 }
             }
 
@@ -3100,7 +3158,7 @@
             $('#toggleErrors').click(function () {
                 showErrors = !showErrors;
                 if (showErrors) {
-                    $('#toggleErrorsText').text('Ocultar');
+                    $('#toggleErrorsText').text('Ocultar Auditoría');
                     $('#errorStatsContainer').removeClass('d-none');
                     if (errorStats) {
                         updateErrorStats(errorStats);
@@ -3158,18 +3216,22 @@
                 }
 
                 if (checkedCount > 0) {
+                    const countLabel = selectAllFilteredMode ? totalFilteredRecords.toLocaleString('es-ES') : String(checkedCount);
                     if (selectAllFilteredMode) {
-                        $('#selectedCount').html(`<span class="text-danger">${totalFilteredRecords.toLocaleString('es-ES')} seleccionados (todos los filtrados)</span>`);
-                        $('#exportSelectedCountBadge').text(totalFilteredRecords.toLocaleString('es-ES')).removeClass('bg-secondary').addClass('bg-success');
+                        $('#selectedCount').html(`<span class="text-danger">${countLabel} seleccionados (todos los filtrados)</span>`);
                     } else {
                         $('#selectedCount').text(`${checkedCount} seleccionado${checkedCount !== 1 ? 's' : ''}`);
-                        $('#exportSelectedCountBadge').text(checkedCount).removeClass('bg-secondary').addClass('bg-success');
                     }
+                    $('#exportSelectedCountBadge').text(countLabel).removeClass('bg-secondary').addClass('bg-success');
+                    $('#deleteSelectedMenuCountBadge').text(countLabel).removeClass('bg-secondary').addClass('bg-danger');
                     $('#btnExportExcelSelected').prop('disabled', false);
+                    $('#btnBulkDeleteFromMenu').prop('disabled', false);
                     $('#bulkActionsBar').fadeIn(200);
                 } else {
                     $('#exportSelectedCountBadge').text('0').removeClass('bg-success').addClass('bg-secondary');
+                    $('#deleteSelectedMenuCountBadge').text('0').removeClass('bg-danger').addClass('bg-secondary');
                     $('#btnExportExcelSelected').prop('disabled', true);
+                    $('#btnBulkDeleteFromMenu').prop('disabled', true);
                     $('#bulkActionsBar').fadeOut(200);
                 }
             }
@@ -3498,23 +3560,20 @@
                 window.location.href = '/mediciones/export?' + new URLSearchParams(params).toString();
             }
 
-            $('#btnExportExcel').click(function () {
-                const selectedCount = $('.measurement-checkbox:checked').length;
-                if (selectedCount > 0 && !selectAllFilteredMode) {
-                    if (confirm(`Tenés ${selectedCount} medición(es) seleccionada(s) con casillas.\n\n¿Deseás exportar únicamente las seleccionadas?\n• [Aceptar] → Exportar SOLO las ${selectedCount} seleccionadas.\n• [Cancelar] → Exportar todas las mediciones filtradas.`)) {
-                        triggerExportSelectedOnly();
-                        return;
-                    }
-                }
-                triggerExportAllFiltered();
-            });
-
             $('#btnExportExcelAllFiltered').click(function () {
                 triggerExportAllFiltered();
             });
 
             $('#btnExportExcelSelected, #btnBulkExportExcel').click(function () {
                 triggerExportSelectedOnly();
+            });
+
+            $('#btnBulkDeleteFromMenu').click(function () {
+                $('#btnBulkDelete').click();
+            });
+
+            $('#btnRefreshMeasurementsMenu, #btnRefreshMeasurementsSmall').click(function () {
+                loadMeasurements();
             });
 
             // =========================================================
