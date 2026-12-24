@@ -252,7 +252,11 @@ Stack: Flutter (`mobile-app/`). Backend: `app/Http/Controllers/Api/MobileOffline
   - Años de 2 dígitos (`DD/MM/YY` o `D/M/YY`), formatos con hora opcional (`13/1/2022 10:30:00`) y **números de serie de Excel** (ej: `44574`).
 - También se toleran separadores decimales con coma (`480,67`) y se recomienda guardar la columna como Texto si Excel llega a alterar la región (`MM/DD` vs `DD/MM`).
 - Se fuerza `setTime(0, 0, 0)`. Si la fecha realmente no es válida (ej: `31/02/2022`), se marca error de fila con el listado de formatos aceptados.
-- Duplicados exactos (misma fecha + mismo valor) se omiten o sobrescriben según flag `overwriteDuplicates`.
+- Duplicados exactos (misma fecha + mismo valor) se omiten o sobrescriben según flag `overwriteDuplicates`, y también existe la opción atómica **Vaciar tabla antigua y reemplazar todas las mediciones previas del grupo** (`replace_all_group_measurements`).
+- **Historial de Importaciones y Pestañas de Incidencias (Errores / Sobrescritos):**
+  - Cada importación masiva de mediciones guarda un informe persistente por usuario en `storage/app/import_reports/user_{id}/` (últimos 40 informes), consultable en cualquier momento desde el botón **Historial de Importaciones** en la cabecera de `/mediciones/importar` (`/api/measurements/bulk-import/reports`).
+  - Se registra el detalle exacto tanto de las filas con **Error** como de las filas **Sobrescritas** (indicando si reemplazó una medición previa en BD o una fila duplicada dentro del mismo Excel).
+  - En el Paso 4 (y al reabrir un informe desde el historial) hay pestañas **Todas las incidencias**, **Solo Errores** y **Solo Sobrescritos**, buscador en tiempo real y descarga CSV UTF-8 BOM completa o filtrada (`?filter=all|error|overwritten`).
 - **Consumos decrecientes/negativos históricos y coherencia de auditoría:**
   - Con la casilla `allowNegativeConsumption = true` (activa por defecto), las lecturas con valor inferior a la anterior cronológica se importan sin descartarse y quedan señalizadas con badge rojo de `Consumo Negativo` en `/mediciones`.
   - El conteo de consumos negativos que informa la importación masiva utiliza el mismo criterio cronológico global que la tarjeta **Consumos Negativos** de `/mediciones` (incluyendo las lecturas ya existentes en la BD del mismo grupo).

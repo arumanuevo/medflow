@@ -306,6 +306,15 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/report', [BulkMeasurementImportController::class, 'generateReport'])
             ->name('api.measurements.bulk-import.report');
+
+        Route::get('/reports', [BulkMeasurementImportController::class, 'listReports'])
+            ->name('api.measurements.bulk-import.reports.index');
+
+        Route::get('/reports/{reportId}', [BulkMeasurementImportController::class, 'getReportDetail'])
+            ->name('api.measurements.bulk-import.reports.show');
+
+        Route::delete('/reports/{reportId}', [BulkMeasurementImportController::class, 'deleteReport'])
+            ->name('api.measurements.bulk-import.reports.delete');
     });
 
     // ✅ Obtener campos disponibles para identificar sensores

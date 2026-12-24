@@ -409,6 +409,7 @@ public function bulkImport(Request $request)
         $successCount = 0;
         $errorCount = 0;
         $errors = [];
+        $overwrittenRows = [];
         $measurementsToCreate = [];
         $measurementsToDelete = [];
         $overwrittenCount = 0;
@@ -514,12 +515,26 @@ public function bulkImport(Request $request)
 
                     if ($duplicateRecord !== null) {
                         if ($overwriteDuplicates) {
+                            $replacedSourceMsg = !empty($duplicateRecord['id'])
+                                ? "Reemplazó medición existente en BD (#{$duplicateRecord['id']}) con fecha {$fechaYmd} y valor {$valorFloat}"
+                                : "Reemplazó una fila duplicada anterior dentro del mismo archivo (fecha {$fechaYmd}, valor {$valorFloat})";
+
                             if (!empty($duplicateRecord['id'])) {
                                 $measurementsToDelete[] = $duplicateRecord['id'];
                             }
                             unset($sensorHistories[$sensorId][$duplicateIndex]);
                             $sensorHistories[$sensorId] = array_values($sensorHistories[$sensorId]);
                             $overwrittenCount++;
+
+                            $overwrittenRows[] = [
+                                'row' => $index + 1,
+                                'sensor' => ($foundSensor->name ?? $sensorIdentifier) . (!empty($foundSensor->identifier) ? " ({$foundSensor->identifier})" : ''),
+                                'valor' => $valorFloat,
+                                'fecha' => $fechaYmd,
+                                'observaciones' => $observaciones,
+                                'status' => 'overwritten',
+                                'message' => $replacedSourceMsg,
+                            ];
                         } else {
                             $errorsForRow[] = "Ya existe una medición para la fecha {$fechaYmd} con el valor {$valorFloat}";
                         }
@@ -705,24 +720,39 @@ public function bulkImport(Request $request)
             }
         }
 
-        // Generar ID único para el informe
-        $reportId = uniqid('import_', true);
-        
+        // Generar ID único seguro para el informe y combinar incidencias (errores + sobrescritos)
+        $reportId = 'import_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4));
+
+        $storedErrorRows = array_slice($errors, 0, 5000);
+        $storedOverwrittenRows = array_slice($overwrittenRows, 0, 5000);
+        $allIncidents = array_merge($storedErrorRows, $storedOverwrittenRows);
+        usort($allIncidents, function ($a, $b) {
+            return ((int) ($a['row'] ?? 0)) <=> ((int) ($b['row'] ?? 0));
+        });
+
         $reportData = [
             'id' => $reportId,
-            'rows' => array_slice($errors, 0, 500),
+            'file_name' => $file->getClientOriginalName(),
+            'group_id' => $group->id,
+            'group_name' => $group->name,
+            'rows' => $allIncidents,
+            'error_rows' => $storedErrorRows,
+            'overwritten_rows' => $storedOverwrittenRows,
             'summary' => [
                 'total' => $successCount + $errorCount,
                 'success' => $successCount,
                 'errors' => $errorCount,
-                'overwritten' => $overwrittenCount
+                'overwritten' => $overwrittenCount,
+                'cleared' => $clearedCount,
+                'replaced_table' => $replaceAllGroupMeasurements,
+                'negative_consumption' => $negativeConsumptionCount,
             ],
-            'group_id' => $request->group_id,
             'created_at' => now()->toDateTimeString(),
-            'user_id' => $user->id
+            'user_id' => $user->id,
+            'user_name' => $user->name ?? 'Usuario',
         ];
-        
-        $this->storeReport($reportId, $reportData);
+
+        $this->storeReport($reportId, $reportData, (int) $user->id);
 
         return response()->json([
             'success' => true,
@@ -734,11 +764,16 @@ public function bulkImport(Request $request)
                 'cleared_count' => $clearedCount,
                 'replaced_table' => $replaceAllGroupMeasurements,
                 'negative_consumption_count' => $negativeConsumptionCount,
-                'errors' => array_slice($errors, 0, 100),
+                'errors' => array_slice($errors, 0, 500),
+                'overwritten_rows' => array_slice($overwrittenRows, 0, 500),
+                'incidents' => array_slice($allIncidents, 0, 1000),
                 'total_errors' => count($errors),
+                'total_overwritten' => count($overwrittenRows),
                 'total_processed' => $successCount + $errorCount,
                 'group_id' => $group->id,
                 'group_name' => $group->name,
+                'file_name' => $file->getClientOriginalName(),
+                'created_at' => $reportData['created_at'],
                 'report_id' => $reportId
             ]
         ]);
@@ -1013,28 +1048,74 @@ public function bulkImport(Request $request)
             ], 500);
         }
     }
-    /**
-     * Guardar informe en sesión
-     */
-    private function storeReport($reportId, $reportData)
+    private function getUserImportReportsDir(int $userId): string
     {
-        // Guardar en caché y sesión por 24 horas
-        Cache::put("import_report_{$reportId}", $reportData, now()->addHours(24));
-        try {
-            session()->put("import_report_{$reportId}", $reportData);
-            session()->put("import_report_{$reportId}_expires", now()->addHours(24));
-        } catch (\Throwable $e) {
-            // Ignorar si la sesión no está disponible en peticiones API
+        $dir = storage_path("app/import_reports/user_{$userId}");
+        if (!file_exists($dir)) {
+            @mkdir($dir, 0775, true);
         }
+        return $dir;
+    }
+
+    private function sanitizeReportId(string $reportId): string
+    {
+        return preg_replace('/[^a-zA-Z0-9_.\-]/', '', $reportId) ?: '';
     }
 
     /**
-     * Obtener informe de sesión o caché
+     * Guardar informe persistentemente en disco (historial del usuario) + caché por compatibilidad
      */
-    private function getReport($reportId)
+    private function storeReport($reportId, $reportData, ?int $userId = null)
     {
+        $safeId = $this->sanitizeReportId((string) $reportId);
+        $uid = $userId ?? (int) ($reportData['user_id'] ?? auth()->id());
+
+        if ($uid > 0 && $safeId !== '') {
+            try {
+                $dir = $this->getUserImportReportsDir($uid);
+                $filePath = $dir . DIRECTORY_SEPARATOR . $safeId . '.json';
+                @file_put_contents($filePath, json_encode($reportData, JSON_UNESCAPED_UNICODE), LOCK_EX);
+
+                // Mantener máximo 40 informes recientes por usuario para cuidar espacio en disco
+                $files = glob($dir . DIRECTORY_SEPARATOR . '*.json') ?: [];
+                if (count($files) > 40) {
+                    usort($files, fn($a, $b) => filemtime($b) <=> filemtime($a));
+                    foreach (array_slice($files, 40) as $oldFile) {
+                        @unlink($oldFile);
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo persistir historial de importación en disco: ' . $e->getMessage());
+            }
+        }
+
+        // Guardar también en caché por 24 horas como respaldo
+        Cache::put("import_report_{$reportId}", $reportData, now()->addHours(24));
+    }
+
+    /**
+     * Obtener informe desde el historial persistente del usuario (con fallback a caché/sesión)
+     */
+    private function getReport($reportId, ?int $userId = null)
+    {
+        $safeId = $this->sanitizeReportId((string) $reportId);
+        $uid = $userId ?? (int) auth()->id();
+
+        if ($uid > 0 && $safeId !== '') {
+            $filePath = $this->getUserImportReportsDir($uid) . DIRECTORY_SEPARATOR . $safeId . '.json';
+            if (file_exists($filePath) && is_file($filePath)) {
+                $decoded = json_decode((string) @file_get_contents($filePath), true);
+                if (is_array($decoded)) {
+                    return $decoded;
+                }
+            }
+        }
+
         if (Cache::has("import_report_{$reportId}")) {
-            return Cache::get("import_report_{$reportId}");
+            $cached = Cache::get("import_report_{$reportId}");
+            if (is_array($cached) && ($uid === 0 || (int) ($cached['user_id'] ?? 0) === $uid)) {
+                return $cached;
+            }
         }
 
         try {
@@ -1047,45 +1128,175 @@ public function bulkImport(Request $request)
     }
 
     /**
-     * Generar contenido CSV del informe
+     * Listar historial de importaciones masivas del usuario autenticado (más recientes primero).
      */
-    private function generateReportCSV($reportData)
+    public function listReports(Request $request)
+    {
+        $user = $request->user();
+        $dir = $this->getUserImportReportsDir((int) $user->id);
+        $files = glob($dir . DIRECTORY_SEPARATOR . '*.json') ?: [];
+
+        usort($files, fn($a, $b) => filemtime($b) <=> filemtime($a));
+
+        $list = [];
+        foreach ($files as $file) {
+            $decoded = json_decode((string) @file_get_contents($file), true);
+            if (!is_array($decoded) || empty($decoded['id'])) {
+                continue;
+            }
+            $summary = $decoded['summary'] ?? [];
+            $list[] = [
+                'id' => $decoded['id'],
+                'file_name' => $decoded['file_name'] ?? 'Archivo importado',
+                'group_id' => $decoded['group_id'] ?? null,
+                'group_name' => $decoded['group_name'] ?? 'Sin nombre',
+                'created_at' => $decoded['created_at'] ?? date('Y-m-d H:i:s', filemtime($file)),
+                'total' => (int) ($summary['total'] ?? 0),
+                'success' => (int) ($summary['success'] ?? 0),
+                'errors' => (int) ($summary['errors'] ?? 0),
+                'overwritten' => (int) ($summary['overwritten'] ?? 0),
+                'cleared' => (int) ($summary['cleared'] ?? 0),
+                'replaced_table' => !empty($summary['replaced_table']),
+                'negative_consumption' => (int) ($summary['negative_consumption'] ?? 0),
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $list,
+        ]);
+    }
+
+    /**
+     * Obtener el detalle completo (errores y sobrescritos) de una importación pasada.
+     */
+    public function getReportDetail(Request $request, string $reportId)
+    {
+        $user = $request->user();
+        $report = $this->getReport($reportId, (int) $user->id);
+
+        if (!$report) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Informe no encontrado.'
+            ], 404);
+        }
+
+        $summary = $report['summary'] ?? [];
+        $allRows = is_array($report['rows'] ?? null) ? $report['rows'] : [];
+        $errorRows = is_array($report['error_rows'] ?? null)
+            ? $report['error_rows']
+            : array_values(array_filter($allRows, fn($r) => ($r['status'] ?? 'error') === 'error'));
+        $overwrittenRows = is_array($report['overwritten_rows'] ?? null)
+            ? $report['overwritten_rows']
+            : array_values(array_filter($allRows, fn($r) => ($r['status'] ?? '') === 'overwritten'));
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'report_id' => $report['id'],
+                'file_name' => $report['file_name'] ?? 'Archivo importado',
+                'group_id' => $report['group_id'] ?? null,
+                'group_name' => $report['group_name'] ?? 'Sin nombre',
+                'created_at' => $report['created_at'] ?? '',
+                'total_processed' => (int) ($summary['total'] ?? 0),
+                'success_count' => (int) ($summary['success'] ?? 0),
+                'error_count' => (int) ($summary['errors'] ?? count($errorRows)),
+                'overwritten_count' => (int) ($summary['overwritten'] ?? count($overwrittenRows)),
+                'cleared_count' => (int) ($summary['cleared'] ?? 0),
+                'replaced_table' => !empty($summary['replaced_table']),
+                'negative_consumption_count' => (int) ($summary['negative_consumption'] ?? 0),
+                'errors' => array_slice($errorRows, 0, 500),
+                'overwritten_rows' => array_slice($overwrittenRows, 0, 500),
+                'incidents' => array_slice($allRows, 0, 1000),
+            ],
+        ]);
+    }
+
+    /**
+     * Eliminar un informe del historial del usuario.
+     */
+    public function deleteReport(Request $request, string $reportId)
+    {
+        $user = $request->user();
+        $safeId = $this->sanitizeReportId($reportId);
+        if ($safeId === '') {
+            return response()->json(['success' => false, 'message' => 'ID inválido'], 400);
+        }
+
+        $filePath = $this->getUserImportReportsDir((int) $user->id) . DIRECTORY_SEPARATOR . $safeId . '.json';
+        if (file_exists($filePath) && is_file($filePath)) {
+            @unlink($filePath);
+        }
+        Cache::forget("import_report_{$safeId}");
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Informe eliminado del historial.',
+        ]);
+    }
+
+    /**
+     * Generar contenido CSV del informe (UTF-8 BOM + separador ';' para apertura directa en Excel)
+     */
+    private function generateReportCSV($reportData, string $filter = 'all')
     {
         $handle = fopen('php://temp', 'r+');
-        
+        // UTF-8 BOM para tildes en Microsoft Excel
+        fwrite($handle, "\xEF\xBB\xBF");
+
+        $allRows = is_array($reportData['rows'] ?? null) ? $reportData['rows'] : [];
+        if ($filter === 'error') {
+            $rowsToExport = is_array($reportData['error_rows'] ?? null)
+                ? $reportData['error_rows']
+                : array_values(array_filter($allRows, fn($r) => ($r['status'] ?? 'error') === 'error'));
+        } elseif ($filter === 'overwritten') {
+            $rowsToExport = is_array($reportData['overwritten_rows'] ?? null)
+                ? $reportData['overwritten_rows']
+                : array_values(array_filter($allRows, fn($r) => ($r['status'] ?? '') === 'overwritten'));
+        } else {
+            $rowsToExport = $allRows;
+        }
+
         // Cabeceras
         fputcsv($handle, [
-            'ID de Fila',
+            'Fila Excel',
             'Sensor',
             'Valor',
             'Fecha',
             'Observaciones',
             'Estado',
-            'Mensaje'
-        ]);
+            'Detalle / Motivo'
+        ], ';');
 
         // Procesar filas del informe
-        foreach ($reportData['rows'] as $row) {
+        foreach ($rowsToExport as $row) {
+            $st = $row['status'] ?? 'error';
+            $stLabel = $st === 'overwritten' ? 'Sobrescrito' : ($st === 'success' ? 'Éxito' : 'Error');
             fputcsv($handle, [
                 $row['row'] ?? $row['row_number'] ?? 'N/A',
                 $row['sensor'] ?? 'N/A',
                 $row['valor'] ?? 'N/A',
                 $row['fecha'] ?? 'N/A',
-                $row['observaciones'] ?? 'N/A',
-                $row['status'] ?? 'error',
+                $row['observaciones'] ?? '',
+                $stLabel,
                 $row['error'] ?? $row['message'] ?? 'Sin mensaje'
-            ]);
+            ], ';');
         }
 
         // Agregar resumen al final
-        fputcsv($handle, ['']);
-        fputcsv($handle, ['RESUMEN DE IMPORTACIÓN', '', '', '', '', '', '']);
-        fputcsv($handle, ['Total de registros:', $reportData['summary']['total'], '', '', '', '', '']);
-        fputcsv($handle, ['Registros exitosos:', $reportData['summary']['success'], '', '', '', '', '']);
-        fputcsv($handle, ['Registros con errores:', $reportData['summary']['errors'], '', '', '', '', '']);
-        fputcsv($handle, ['Registros sobrescritos:', $reportData['summary']['overwritten'] ?? 0, '', '', '', '', '']);
-        fputcsv($handle, ['Fecha y hora:', date('Y-m-d H:i:s'), '', '', '', '', '']);
-        fputcsv($handle, ['Usuario:', auth()->user()->name ?? 'N/A', '', '', '', '', '']);
+        fputcsv($handle, [''], ';');
+        fputcsv($handle, ['RESUMEN DE IMPORTACIÓN', '', '', '', '', '', ''], ';');
+        fputcsv($handle, ['Grupo:', $reportData['group_name'] ?? 'N/A', '', '', '', '', ''], ';');
+        fputcsv($handle, ['Archivo:', $reportData['file_name'] ?? 'N/A', '', '', '', '', ''], ';');
+        fputcsv($handle, ['Filtro aplicado al CSV:', $filter === 'error' ? 'Solo Errores' : ($filter === 'overwritten' ? 'Solo Sobrescritos' : 'Todas las incidencias (Errores y Sobrescritos)'), '', '', '', '', ''], ';');
+        fputcsv($handle, ['Total de registros:', $reportData['summary']['total'] ?? 0, '', '', '', '', ''], ';');
+        fputcsv($handle, ['Registros importados:', $reportData['summary']['success'] ?? 0, '', '', '', '', ''], ';');
+        fputcsv($handle, ['Registros con errores:', $reportData['summary']['errors'] ?? 0, '', '', '', '', ''], ';');
+        fputcsv($handle, ['Registros sobrescritos:', $reportData['summary']['overwritten'] ?? 0, '', '', '', '', ''], ';');
+        fputcsv($handle, ['Registros vaciados previos:', $reportData['summary']['cleared'] ?? 0, '', '', '', '', ''], ';');
+        fputcsv($handle, ['Fecha y hora:', $reportData['created_at'] ?? date('Y-m-d H:i:s'), '', '', '', '', ''], ';');
+        fputcsv($handle, ['Usuario:', $reportData['user_name'] ?? (auth()->user()->name ?? 'N/A'), '', '', '', '', ''], ';');
 
         rewind($handle);
         $csvContent = stream_get_contents($handle);
@@ -1095,14 +1306,13 @@ public function bulkImport(Request $request)
     }
 
     /**
-     * Generar informe de importación para descarga
+     * Generar informe de importación para descarga (soporta ?filter=all|error|overwritten)
      */
     public function generateReport(Request $request)
     {
         try {
             $user = $request->user();
-            
-            // Validar que se haya pasado el ID del informe
+
             $reportId = $request->input('report_id');
             if (!$reportId) {
                 return response()->json([
@@ -1111,9 +1321,13 @@ public function bulkImport(Request $request)
                 ], 400);
             }
 
-            // Buscar el informe en la sesión
-            $reportData = $this->getReport($reportId);
-            
+            $filter = strtolower((string) $request->input('filter', 'all'));
+            if (!in_array($filter, ['all', 'error', 'overwritten'], true)) {
+                $filter = 'all';
+            }
+
+            $reportData = $this->getReport($reportId, (int) $user->id);
+
             if (!$reportData) {
                 return response()->json([
                     'success' => false,
@@ -1121,9 +1335,9 @@ public function bulkImport(Request $request)
                 ], 404);
             }
 
-            // Generar CSV del informe
-            $filename = "informe_importacion_{$reportId}_" . date('Y-m-d_H-i-s') . '.csv';
-            $csvContent = $this->generateReportCSV($reportData);
+            $suffix = $filter === 'error' ? '_solo_errores' : ($filter === 'overwritten' ? '_solo_sobrescritos' : '');
+            $filename = "informe_importacion_{$reportId}{$suffix}.csv";
+            $csvContent = $this->generateReportCSV($reportData, $filter);
 
             return response()->streamDownload(function () use ($csvContent) {
                 echo $csvContent;

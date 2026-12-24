@@ -176,11 +176,16 @@
         <div class="row">
             <div class="col-12">
                 <div class="card">
-                    <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
-                        <h4><i class="bi bi-file-earmark-excel"></i> Importar Mediciones Masivamente</h4>
-                        <a href="{{ route('measurements.index') }}" class="btn btn-light">
-                            <i class="bi bi-arrow-left"></i> Volver a Mediciones
-                        </a>
+                    <div class="card-header bg-success text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h4 class="mb-0"><i class="bi bi-file-earmark-excel"></i> Importar Mediciones Masivamente</h4>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-light btn-sm fw-semibold" id="btnOpenImportHistory" title="Ver informes de importaciones anteriores">
+                                <i class="bi bi-clock-history me-1"></i> Historial de Importaciones
+                            </button>
+                            <a href="{{ route('measurements.index') }}" class="btn btn-light btn-sm">
+                                <i class="bi bi-arrow-left"></i> Volver a Mediciones
+                            </a>
+                        </div>
                     </div>
                     <div class="card-body">
                         <!-- Alertas -->
@@ -402,41 +407,47 @@
                         <div id="step4" class="step d-none">
                             <hr>
                             <div class="card border-success">
-                                <div class="card-header bg-success text-white">
-                                    <h5><i class="bi bi-check-circle"></i> Resultados de la Importación</h5>
+                                <div class="card-header bg-success text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                    <div>
+                                        <h5 class="mb-0"><i class="bi bi-check-circle me-1"></i> Resultados de la Importación</h5>
+                                        <small id="resultMetaSubtitle" class="opacity-75 d-none"></small>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-light" id="btnOpenImportHistoryFromStep4">
+                                        <i class="bi bi-clock-history me-1"></i> Ver Historial
+                                    </button>
                                 </div>
                                 <div class="card-body">
-                                    <!-- Resumen -->
-                                    <div class="row mb-4">
-                                        <div class="col-md-3">
-                                            <div class="card text-center">
-                                                <div class="card-body">
-                                                    <h6 class="text-muted">Total Registros</h6>
-                                                    <h3 id="resultTotal">0</h3>
+                                    <!-- Resumen (tarjetas de Errores y Sobrescritos son clickeables para filtrar) -->
+                                    <div class="row g-3 mb-4">
+                                        <div class="col-6 col-md-3">
+                                            <div class="card text-center h-100">
+                                                <div class="card-body py-3">
+                                                    <h6 class="text-muted small mb-1">Total Registros</h6>
+                                                    <h3 class="mb-0" id="resultTotal">0</h3>
                                                 </div>
                                             </div>
                                         </div>
-                                        <div class="col-md-3">
-                                            <div class="card text-center border-success">
-                                                <div class="card-body">
-                                                    <h6 class="text-muted">Importados</h6>
-                                                    <h3 class="text-success" id="resultSuccess">0</h3>
+                                        <div class="col-6 col-md-3">
+                                            <div class="card text-center border-success h-100">
+                                                <div class="card-body py-3">
+                                                    <h6 class="text-muted small mb-1">Importados</h6>
+                                                    <h3 class="text-success mb-0" id="resultSuccess">0</h3>
                                                 </div>
                                             </div>
                                         </div>
-                                        <div class="col-md-3">
-                                            <div class="card text-center border-danger">
-                                                <div class="card-body">
-                                                    <h6 class="text-muted">Errores</h6>
-                                                    <h3 class="text-danger" id="resultErrors">0</h3>
+                                        <div class="col-6 col-md-3">
+                                            <div class="card text-center border-danger h-100 result-filter-card" data-filter="error" style="cursor: pointer;" title="Clic para ver solo los errores">
+                                                <div class="card-body py-3">
+                                                    <h6 class="text-muted small mb-1">Errores <i class="bi bi-funnel-fill text-danger ms-1" style="font-size:0.7rem;"></i></h6>
+                                                    <h3 class="text-danger mb-0" id="resultErrors">0</h3>
                                                 </div>
                                             </div>
                                         </div>
-                                        <div class="col-md-3">
-                                            <div class="card text-center border-warning">
-                                                <div class="card-body">
-                                                    <h6 class="text-muted">Sobrescritos</h6>
-                                                    <h3 class="text-warning" id="resultOverwritten">0</h3>
+                                        <div class="col-6 col-md-3">
+                                            <div class="card text-center border-warning h-100 result-filter-card" data-filter="overwritten" style="cursor: pointer;" title="Clic para ver solo los registros sobrescritos">
+                                                <div class="card-body py-3">
+                                                    <h6 class="text-muted small mb-1">Sobrescritos <i class="bi bi-funnel-fill text-warning ms-1" style="font-size:0.7rem;"></i></h6>
+                                                    <h3 class="text-warning mb-0" id="resultOverwritten">0</h3>
                                                 </div>
                                             </div>
                                         </div>
@@ -459,17 +470,36 @@
                                         </a>
                                     </div>
 
+                                    <!-- Barra de pestañas y buscador de incidencias (Errores / Sobrescritos) -->
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 p-2 bg-light border rounded-3">
+                                        <div class="btn-group btn-group-sm" role="group" id="resultFilterTabs">
+                                            <button type="button" class="btn btn-primary active" data-filter="all">
+                                                Todas las incidencias (<span id="resTabCountAll">0</span>)
+                                            </button>
+                                            <button type="button" class="btn btn-outline-danger" data-filter="error">
+                                                Solo Errores (<span id="resTabCountErrors">0</span>)
+                                            </button>
+                                            <button type="button" class="btn btn-outline-warning text-dark" data-filter="overwritten">
+                                                Solo Sobrescritos (<span id="resTabCountOverwritten">0</span>)
+                                            </button>
+                                        </div>
+                                        <div class="input-group input-group-sm" style="max-width: 280px;">
+                                            <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                                            <input type="text" class="form-control" id="resultSearchInput" placeholder="Buscar fila, sensor, fecha o motivo...">
+                                        </div>
+                                    </div>
+
                                     <!-- Detalle de resultados -->
-                                    <div class="table-responsive">
-                                        <table class="table table-bordered table-striped">
-                                            <thead>
+                                    <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                                        <table class="table table-sm table-bordered table-striped table-hover align-middle mb-0">
+                                            <thead class="table-light sticky-top">
                                                 <tr>
-                                                    <th>#</th>
+                                                    <th>Fila Excel</th>
                                                     <th>Sensor</th>
                                                     <th>Valor</th>
                                                     <th>Fecha</th>
                                                     <th>Estado</th>
-                                                    <th>Mensaje</th>
+                                                    <th>Detalle / Motivo</th>
                                                 </tr>
                                             </thead>
                                             <tbody id="resultTableBody">
@@ -477,19 +507,29 @@
                                             </tbody>
                                         </table>
                                     </div>
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 small text-muted">
+                                        <span id="resultTableFooter"></span>
+                                        <span class="badge bg-light text-muted border">El informe queda guardado en tu Historial de Importaciones</span>
+                                    </div>
 
                                     <!-- Botones de acción -->
                                     <div class="d-flex gap-2 mt-3 flex-wrap align-items-center">
-                                        <a href="{{ url('/mediciones') }}" class="btn btn-primary">
+                                        <a href="{{ url('/mediciones') }}" class="btn btn-primary btn-sm">
                                             <i class="bi bi-speedometer2 me-1"></i> Ir a Mediciones
                                         </a>
-                                        <button class="btn btn-success" id="downloadReportBtn">
-                                            <i class="bi bi-download me-1"></i> Descargar Informe (CSV)
+                                        <button class="btn btn-success btn-sm" id="downloadReportBtn">
+                                            <i class="bi bi-download me-1"></i> Descargar Informe Completo (CSV)
                                         </button>
-                                        <button class="btn btn-outline-primary" id="viewSensorsBtn">
+                                        <button class="btn btn-outline-danger btn-sm d-none" id="downloadErrorsReportBtn">
+                                            <i class="bi bi-download me-1"></i> Solo Errores (CSV)
+                                        </button>
+                                        <button class="btn btn-outline-warning text-dark btn-sm d-none" id="downloadOverwrittenReportBtn">
+                                            <i class="bi bi-download me-1"></i> Solo Sobrescritos (CSV)
+                                        </button>
+                                        <button class="btn btn-outline-primary btn-sm" id="viewSensorsBtn">
                                             <i class="bi bi-eye me-1"></i> Ver Sensores del Grupo
                                         </button>
-                                        <button class="btn btn-secondary" id="newImportBtn">
+                                        <button class="btn btn-secondary btn-sm" id="newImportBtn">
                                             <i class="bi bi-plus-circle me-1"></i> Nueva Importación
                                         </button>
                                     </div>
@@ -523,6 +563,48 @@
                             <p id="progressText" class="mt-2">Preparando importación...</p>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Historial de Importaciones -->
+    <div class="modal fade" id="importHistoryModal" tabindex="-1" aria-labelledby="importHistoryModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title" id="importHistoryModalLabel">
+                        <i class="bi bi-clock-history me-2 text-info"></i> Historial de Importaciones Masivas
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body p-3 p-md-4">
+                    <p class="small text-muted mb-3">
+                        Aquí se conservan tus últimos <strong>40 informes de importación</strong>. Podés abrir el detalle para filtrar <strong>Errores</strong> y <strong>Sobrescritos</strong> o descargar el CSV en cualquier momento.
+                    </p>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Fecha y Hora</th>
+                                    <th>Grupo</th>
+                                    <th>Archivo</th>
+                                    <th class="text-center">Importados</th>
+                                    <th class="text-center">Errores</th>
+                                    <th class="text-center">Sobrescritos</th>
+                                    <th class="text-end">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="importHistoryTableBody">
+                                <tr>
+                                    <td colspan="7" class="text-center py-4 text-muted">Cargando historial...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
                 </div>
             </div>
         </div>
@@ -651,10 +733,27 @@
                 downloadAuthenticatedFile('/api/measurements/bulk-import/download-template', 'plantilla_importacion_mediciones.csv');
             });
 
-            $('#downloadReportBtn').click(downloadReport);
+            $('#downloadReportBtn').click(() => downloadReport('all'));
+            $('#downloadErrorsReportBtn').click(() => downloadReport('error'));
+            $('#downloadOverwrittenReportBtn').click(() => downloadReport('overwritten'));
             $('#newImportBtn').click(startNewImport);
             $('#viewSensorsBtn').click(function () {
                 window.location.href = '/sensors';
+            });
+
+            $('#btnOpenImportHistory, #btnOpenImportHistoryFromStep4').click(openImportHistoryModal);
+
+            $('#resultFilterTabs button').click(function () {
+                setResultFilterTab($(this).data('filter'));
+            });
+
+            $(document).on('click', '.result-filter-card', function () {
+                const targetFilter = $(this).data('filter');
+                if (targetFilter) setResultFilterTab(targetFilter);
+            });
+
+            $('#resultSearchInput').on('input', function () {
+                renderResultIncidentsTable();
             });
 
             $('#groupSelect').change(function () {
@@ -1640,16 +1739,122 @@
             });
         }
 
+        let currentResultIncidents = [];
+        let currentResultFilter = 'all';
+
+        function escapeHtmlResult(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function setResultFilterTab(filter) {
+            currentResultFilter = filter || 'all';
+            $('#resultFilterTabs button').each(function () {
+                const f = $(this).data('filter');
+                $(this).removeClass('active btn-primary btn-danger btn-warning btn-outline-secondary btn-outline-danger btn-outline-warning text-white text-dark');
+                if (f === currentResultFilter) {
+                    if (f === 'error') $(this).addClass('active btn-danger text-white');
+                    else if (f === 'overwritten') $(this).addClass('active btn-warning text-dark');
+                    else $(this).addClass('active btn-primary text-white');
+                } else {
+                    if (f === 'error') $(this).addClass('btn-outline-danger');
+                    else if (f === 'overwritten') $(this).addClass('btn-outline-warning text-dark');
+                    else $(this).addClass('btn-outline-secondary');
+                }
+            });
+            renderResultIncidentsTable();
+        }
+
+        function renderResultIncidentsTable() {
+            const tbody = $('#resultTableBody');
+            tbody.empty();
+
+            const query = ($('#resultSearchInput').val() || '').toLowerCase().trim();
+            let filtered = currentResultIncidents;
+
+            if (currentResultFilter === 'error') {
+                filtered = filtered.filter(item => (item.status || 'error') === 'error');
+            } else if (currentResultFilter === 'overwritten') {
+                filtered = filtered.filter(item => item.status === 'overwritten');
+            }
+
+            if (query) {
+                filtered = filtered.filter(item => {
+                    const hay = `${item.row || ''} ${item.sensor || ''} ${item.valor || ''} ${item.fecha || ''} ${item.message || item.error || ''}`.toLowerCase();
+                    return hay.includes(query);
+                });
+            }
+
+            if (filtered.length === 0) {
+                const emptyMsg = currentResultIncidents.length === 0
+                    ? '<i class="bi bi-check-circle text-success me-1"></i> Todas las mediciones se importaron limpiamente (sin errores ni sobrescritos).'
+                    : 'No hay registros que coincidan con la pestaña o búsqueda seleccionada.';
+                tbody.append(`<tr><td colspan="6" class="text-center text-muted py-3">${emptyMsg}</td></tr>`);
+                $('#resultTableFooter').text('0 incidencias mostradas');
+                return;
+            }
+
+            const limit = 250;
+            const visible = filtered.slice(0, limit);
+
+            visible.forEach(item => {
+                const st = item.status || 'error';
+                const statusBadge = st === 'overwritten'
+                    ? '<span class="badge bg-warning text-dark"><i class="bi bi-arrow-repeat me-1"></i>Sobrescrito</span>'
+                    : (st === 'success'
+                        ? '<span class="badge bg-success">Éxito</span>'
+                        : '<span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>Error</span>');
+                const rowClass = st === 'error' ? 'table-danger' : (st === 'overwritten' ? 'table-warning' : '');
+
+                tbody.append(`
+                    <tr class="${rowClass}">
+                        <td class="fw-semibold">${escapeHtmlResult(item.row || 'N/A')}</td>
+                        <td>${escapeHtmlResult(item.sensor || 'N/A')}</td>
+                        <td>${escapeHtmlResult(item.valor !== undefined && item.valor !== null ? item.valor : 'N/A')}</td>
+                        <td class="text-nowrap">${escapeHtmlResult(item.fecha || 'N/A')}</td>
+                        <td>${statusBadge}</td>
+                        <td class="small">${escapeHtmlResult(item.message || item.error || 'Sin mensaje')}</td>
+                    </tr>
+                `);
+            });
+
+            if (filtered.length > limit) {
+                $('#resultTableFooter').html(`Mostrando primeras <strong>${limit}</strong> de <strong>${filtered.length.toLocaleString()}</strong> incidencias (el CSV incluye el 100%).`);
+            } else {
+                $('#resultTableFooter').html(`Mostrando <strong>${filtered.length.toLocaleString()}</strong> incidencia(s).`);
+            }
+        }
+
         function showResults(data) {
             $('#progressContainer').addClass('d-none');
             $('#prevStepBtn, #nextStepBtn, #importBtn, #cancelBtn').hide();
             $('.step').addClass('d-none');
             $('#step4').removeClass('d-none');
 
-            $('#resultTotal').text((data.total_processed || 0).toLocaleString());
-            $('#resultSuccess').text((data.success_count || 0).toLocaleString());
-            $('#resultErrors').text((data.error_count || 0).toLocaleString());
-            $('#resultOverwritten').text((data.overwritten_count || 0).toLocaleString());
+            currentReportId = data.report_id || currentReportId;
+
+            if (data.group_name || data.file_name || data.created_at) {
+                const metaParts = [];
+                if (data.group_name) metaParts.push(`Grupo: ${data.group_name}`);
+                if (data.file_name) metaParts.push(`Archivo: ${data.file_name}`);
+                if (data.created_at) metaParts.push(`Fecha: ${data.created_at}`);
+                $('#resultMetaSubtitle').text(metaParts.join(' · ')).removeClass('d-none');
+            } else {
+                $('#resultMetaSubtitle').addClass('d-none').text('');
+            }
+
+            const errCount = Number(data.error_count || 0);
+            const ovCount = Number(data.overwritten_count || 0);
+
+            $('#resultTotal').text(Number(data.total_processed || 0).toLocaleString());
+            $('#resultSuccess').text(Number(data.success_count || 0).toLocaleString());
+            $('#resultErrors').text(errCount.toLocaleString());
+            $('#resultOverwritten').text(ovCount.toLocaleString());
 
             if (data.replaced_table && data.cleared_count > 0) {
                 $('#clearedCountText').text(Number(data.cleared_count).toLocaleString());
@@ -1659,7 +1864,7 @@
             }
 
             if (data.negative_consumption_count && data.negative_consumption_count > 0) {
-                $('#negativeCountText').text(data.negative_consumption_count.toLocaleString());
+                $('#negativeCountText').text(Number(data.negative_consumption_count).toLocaleString());
                 const auditUrl = data.group_id
                     ? `/mediciones?group_id=${encodeURIComponent(data.group_id)}&error_type=negative_consumption`
                     : '/mediciones?error_type=negative_consumption';
@@ -1669,38 +1874,152 @@
                 $('#negativeConsumptionAlert').addClass('d-none');
             }
 
-            const tbody = $('#resultTableBody');
-            tbody.empty();
-
-            if (data.errors && data.errors.length > 0) {
-                data.errors.forEach(err => {
-                    const statusBadge = err.status === 'success' ?
-                        '<span class="badge bg-success">Éxito</span>' :
-                        err.status === 'overwritten' ?
-                            '<span class="badge bg-warning">Sobrescrito</span>' :
-                            '<span class="badge bg-danger">Error</span>';
-
-                    tbody.append(`
-                    <tr class="${err.status === 'error' ? 'table-danger' : err.status === 'overwritten' ? 'table-warning' : ''}">
-                        <td>${err.row || 'N/A'}</td>
-                        <td>${err.sensor || 'N/A'}</td>
-                        <td>${err.valor || 'N/A'}</td>
-                        <td>${err.fecha || 'N/A'}</td>
-                        <td>${statusBadge}</td>
-                        <td>${err.message || err.error || 'Sin mensaje'}</td>
-                    </tr>
-                `);
-                });
+            // Construir lista consolidada de incidencias (errores + sobrescritos)
+            if (Array.isArray(data.incidents) && data.incidents.length > 0) {
+                currentResultIncidents = data.incidents;
             } else {
-                tbody.append(`
-                <tr>
-                    <td colspan="6" class="text-center text-success">
-                        <i class="bi bi-check-circle"></i> Todas las mediciones se importaron correctamente
-                    </td>
-                </tr>
-            `);
+                const errs = Array.isArray(data.errors) ? data.errors : [];
+                const ovs = Array.isArray(data.overwritten_rows) ? data.overwritten_rows : [];
+                currentResultIncidents = [...errs, ...ovs].sort((a, b) => (Number(a.row || 0) - Number(b.row || 0)));
+            }
+
+            const tabErrCount = currentResultIncidents.filter(x => (x.status || 'error') === 'error').length;
+            const tabOvCount = currentResultIncidents.filter(x => x.status === 'overwritten').length;
+
+            $('#resTabCountAll').text(currentResultIncidents.length.toLocaleString());
+            $('#resTabCountErrors').text(tabErrCount.toLocaleString());
+            $('#resTabCountOverwritten').text(tabOvCount.toLocaleString());
+
+            $('#downloadErrorsReportBtn').toggleClass('d-none', tabErrCount === 0);
+            $('#downloadOverwrittenReportBtn').toggleClass('d-none', tabOvCount === 0);
+            $('#resultSearchInput').val('');
+
+            // Seleccionar automáticamente la pestaña más útil si solo hay errores o solo sobrescritos
+            if (tabErrCount > 0 && tabOvCount === 0) {
+                setResultFilterTab('error');
+            } else if (tabOvCount > 0 && tabErrCount === 0) {
+                setResultFilterTab('overwritten');
+            } else {
+                setResultFilterTab('all');
             }
         }
+
+        function openImportHistoryModal() {
+            const token = localStorage.getItem('token');
+            $('#importHistoryTableBody').html('<tr><td colspan="7" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Cargando historial de importaciones...</td></tr>');
+            $('#importHistoryModal').modal('show');
+
+            $.ajax({
+                url: '/api/measurements/bulk-import/reports',
+                type: 'GET',
+                headers: {
+                    'Authorization': 'Bearer ' + token,
+                    'Accept': 'application/json'
+                },
+                success: function (res) {
+                    const rows = (res && res.success && Array.isArray(res.data)) ? res.data : [];
+                    if (rows.length === 0) {
+                        $('#importHistoryTableBody').html('<tr><td colspan="7" class="text-center py-4 text-muted">Todavía no hay informes guardados en tu historial. A partir de tu próxima importación quedarán registrados aquí.</td></tr>');
+                        return;
+                    }
+
+                    let html = '';
+                    rows.forEach(r => {
+                        const errBadge = r.errors > 0
+                            ? `<span class="badge bg-danger">${Number(r.errors).toLocaleString()}</span>`
+                            : '<span class="badge bg-light text-muted border">0</span>';
+                        const ovBadge = r.overwritten > 0
+                            ? `<span class="badge bg-warning text-dark">${Number(r.overwritten).toLocaleString()}</span>`
+                            : '<span class="badge bg-light text-muted border">0</span>';
+                        const clearedTag = r.replaced_table && r.cleared > 0
+                            ? `<div class="text-info" style="font-size:0.7rem;"><i class="bi bi-arrow-repeat"></i> Vació ${Number(r.cleared).toLocaleString()} previos</div>`
+                            : '';
+
+                        html += `
+                            <tr>
+                                <td class="text-nowrap small">${escapeHtmlResult(r.created_at)}</td>
+                                <td class="fw-semibold">${escapeHtmlResult(r.group_name)}</td>
+                                <td class="small text-muted">${escapeHtmlResult(r.file_name)}${clearedTag}</td>
+                                <td class="text-center"><span class="badge bg-success">${Number(r.success).toLocaleString()}</span></td>
+                                <td class="text-center">${errBadge}</td>
+                                <td class="text-center">${ovBadge}</td>
+                                <td class="text-end text-nowrap">
+                                    <button type="button" class="btn btn-sm btn-outline-primary btn-view-history-report" data-report-id="${escapeHtmlResult(r.id)}" title="Ver detalle con pestañas de Errores y Sobrescritos">
+                                        <i class="bi bi-eye"></i> Ver
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-success btn-download-history-report" data-report-id="${escapeHtmlResult(r.id)}" title="Descargar informe CSV">
+                                        <i class="bi bi-download"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger btn-delete-history-report" data-report-id="${escapeHtmlResult(r.id)}" title="Eliminar del historial">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                    $('#importHistoryTableBody').html(html);
+                },
+                error: function () {
+                    $('#importHistoryTableBody').html('<tr><td colspan="7" class="text-center py-4 text-danger">Error al cargar el historial de importaciones.</td></tr>');
+                }
+            });
+        }
+
+        $(document).on('click', '.btn-view-history-report', function () {
+            const reportId = $(this).data('report-id');
+            const token = localStorage.getItem('token');
+            if (!reportId) return;
+
+            $.ajax({
+                url: `/api/measurements/bulk-import/reports/${encodeURIComponent(reportId)}`,
+                type: 'GET',
+                headers: {
+                    'Authorization': 'Bearer ' + token,
+                    'Accept': 'application/json'
+                },
+                success: function (res) {
+                    if (res && res.success && res.data) {
+                        $('#importHistoryModal').modal('hide');
+                        showResults(res.data);
+                    } else {
+                        showAlert(res?.message || 'No se pudo cargar el informe.', 'danger');
+                    }
+                },
+                error: function () {
+                    showAlert('Error al cargar el detalle del informe.', 'danger');
+                }
+            });
+        });
+
+        $(document).on('click', '.btn-download-history-report', function () {
+            const reportId = $(this).data('report-id');
+            if (!reportId) return;
+            downloadAuthenticatedFile(
+                `/api/measurements/bulk-import/report?report_id=${encodeURIComponent(reportId)}&filter=all`,
+                `informe_importacion_${reportId}.csv`
+            );
+        });
+
+        $(document).on('click', '.btn-delete-history-report', function () {
+            const reportId = $(this).data('report-id');
+            const token = localStorage.getItem('token');
+            if (!reportId || !confirm('¿Eliminar este informe del historial? (No afecta las mediciones ya importadas)')) return;
+
+            $.ajax({
+                url: `/api/measurements/bulk-import/reports/${encodeURIComponent(reportId)}`,
+                type: 'DELETE',
+                headers: {
+                    'Authorization': 'Bearer ' + token,
+                    'Accept': 'application/json'
+                },
+                success: function () {
+                    openImportHistoryModal();
+                },
+                error: function () {
+                    showAlert('No se pudo eliminar el informe del historial.', 'danger');
+                }
+            });
+        });
 
         function downloadAuthenticatedFile(url, fallbackFilename) {
             const token = localStorage.getItem('token');
@@ -1743,15 +2062,17 @@
             });
         }
 
-        function downloadReport() {
+        function downloadReport(filter = 'all') {
             if (!currentReportId) {
                 showAlert('No hay informe disponible para descargar', 'warning');
                 return;
             }
+            const safeFilter = (filter === 'error' || filter === 'overwritten') ? filter : 'all';
+            const suffix = safeFilter === 'error' ? '_solo_errores' : (safeFilter === 'overwritten' ? '_solo_sobrescritos' : '');
 
             downloadAuthenticatedFile(
-                `/api/measurements/bulk-import/report?report_id=${encodeURIComponent(currentReportId)}`,
-                `informe_importacion_${currentReportId}.csv`
+                `/api/measurements/bulk-import/report?report_id=${encodeURIComponent(currentReportId)}&filter=${encodeURIComponent(safeFilter)}`,
+                `informe_importacion_${currentReportId}${suffix}.csv`
             );
         }
 
