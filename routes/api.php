@@ -105,6 +105,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/measurements/bulk-upload-photos', [MeasurementController::class, 'bulkUploadPhotos'])
         ->name('api.measurements.bulk-upload-photos');
 
+    Route::get('/measurements/check-photo-file', [MeasurementController::class, 'checkPhotoFile'])
+        ->name('api.measurements.check-photo-file');
+
     Route::get('/measurements/filter-presets', [MeasurementController::class, 'getFilterPresets'])
         ->name('api.measurements.filter-presets.index');
 

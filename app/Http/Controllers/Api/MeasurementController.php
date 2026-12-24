@@ -267,6 +267,13 @@ class MeasurementController extends Controller
             $measurement->template_name = $sensor->group->template->name ?? null;
         }
 
+        // Verificar si el archivo físico de foto existe realmente en el servidor
+        $mData = is_array($measurement->data) ? $measurement->data : [];
+        $rawFoto = trim((string) ($mData['foto'] ?? ''));
+        $hasValidFotoRef = $rawFoto !== '' && !in_array(strtolower($rawFoto), ['sin foto', 'sin_foto', 'expirada', 'n/a', 'na', 'null', 'none', '-'], true);
+        $resolvedPhotoPath = $hasValidFotoRef ? $this->resolveSafeMeasurementPhotoPath($rawFoto) : null;
+        $measurement->photo_exists = $resolvedPhotoPath ? (file_exists($resolvedPhotoPath) && is_file($resolvedPhotoPath)) : false;
+
         return $measurement;
     }
 
@@ -774,6 +781,65 @@ class MeasurementController extends Controller
     }
 
     /**
+     * Verifica si un nombre de archivo de foto ya existe físicamente en public/measurements/
+     * para mostrar una vista previa real antes de guardar cambios en la BD.
+     */
+    public function checkPhotoFile(Request $request)
+    {
+        $raw = trim((string) $request->query('filename', ''));
+        if ($raw === '' || in_array(strtolower($raw), ['sin foto', 'sin_foto', 'expirada', 'n/a', 'na', 'null', 'none', '-'], true)) {
+            return response()->json([
+                'success' => true,
+                'exists' => false,
+                'filename' => '',
+                'url' => null,
+            ]);
+        }
+
+        $cleanSlash = ltrim(str_replace('\\', '/', $raw), '/');
+        $base = basename($cleanSlash);
+        if ($base === '' || $base === '.' || $base === '..' || str_contains($cleanSlash, '..')) {
+            return response()->json([
+                'success' => true,
+                'exists' => false,
+                'filename' => '',
+                'url' => null,
+            ]);
+        }
+
+        $candidates = [
+            '/measurements/' . $base => public_path('measurements/' . $base),
+            '/measurements/fotos/' . $base => public_path('measurements/fotos/' . $base),
+        ];
+
+        // Si el usuario escribió el nombre sin extensión, probar extensiones de imagen habituales
+        if (!preg_match('/\.(jpg|jpeg|png|webp|gif)$/i', $base)) {
+            foreach (['jpg', 'jpeg', 'png', 'webp'] as $ext) {
+                $candidates['/measurements/' . $base . '.' . $ext] = public_path('measurements/' . $base . '.' . $ext);
+            }
+        }
+
+        foreach ($candidates as $relUrl => $fullPath) {
+            if (file_exists($fullPath) && is_file($fullPath)) {
+                return response()->json([
+                    'success' => true,
+                    'exists' => true,
+                    'filename' => basename($fullPath),
+                    'url' => $relUrl,
+                    'size_kb' => round(filesize($fullPath) / 1024, 1),
+                ]);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'exists' => false,
+            'filename' => $base,
+            'url' => null,
+        ]);
+    }
+
+    /**
      * Actualiza la foto de una medición existente manualmente o desde el asistente de vinculación masiva.
      * Soporta naming_mode:
      * - 'keep_db_name': guarda/renombra el archivo físico al nombre ya registrado en la BD.
@@ -802,7 +868,13 @@ class MeasurementController extends Controller
                 mkdir($destDir, 0775, true);
             }
 
-            $currentData = is_array($measurement->data) ? $measurement->data : [];
+            // Lectura defensiva del JSON data para jamás perder valor ni metadatos de la medición
+            $currentData = $measurement->data;
+            if (!is_array($currentData)) {
+                $decodedRaw = json_decode((string) $measurement->getRawOriginal('data'), true);
+                $currentData = is_array($decodedRaw) ? $decodedRaw : [];
+            }
+
             $existingDbFoto = trim((string) ($currentData['foto'] ?? ''));
             $hasDbFilename = $existingDbFoto !== '' && !in_array(strtolower($existingDbFoto), ['sin foto', 'sin_foto', 'expirada', 'n/a', 'na', 'null', 'none', '-'], true);
             $dbBaseName = $hasDbFilename ? basename(str_replace('\\', '/', $existingDbFoto)) : '';
@@ -861,19 +933,24 @@ class MeasurementController extends Controller
                 $request->file('foto')->move($destDir, $filename);
             }
 
-            $currentData['foto'] = '/measurements/' . $filename;
-            $measurement->data = $currentData;
-            $measurement->save();
+            $newRelativeFoto = '/measurements/' . $filename;
+            // Si el nombre en BD ya coincide exactamente, ni siquiera hace falta reescribir la fila
+            if ($existingDbFoto !== $newRelativeFoto) {
+                $currentData['foto'] = $newRelativeFoto;
+                $measurement->data = $currentData;
+                $measurement->save();
+            }
 
             $msg = ($namingMode === 'keep_db_name' && $hasDbFilename)
-                ? "Foto guardada y renombrada físicamente a {$filename} para coincidir con la BD."
-                : "Foto adjuntada correctamente ({$filename}).";
+                ? "Foto guardada en el servidor como {$filename} (coincide con la BD; medición #{$measurement->id} intacta)."
+                : "Foto guardada como {$filename} y vinculada a la medición #{$measurement->id}.";
 
             return response()->json([
                 'success' => true,
                 'message' => $msg,
-                'photo_path' => $currentData['foto'],
+                'photo_path' => $newRelativeFoto,
                 'filename' => $filename,
+                'photo_exists' => true,
                 'naming_mode' => $namingMode,
                 'measurement_id' => $measurement->id,
             ]);

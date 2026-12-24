@@ -815,8 +815,11 @@
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body text-center">
-                    {{-- Barra de herramientas de Zoom / Rotación / Contraste --}}
-                    <div id="photoZoomToolbar" class="d-flex flex-wrap justify-content-center align-items-center gap-2 mb-2 p-2 bg-light border rounded-3">
+                    {{-- Estado real del archivo en el servidor --}}
+                    <div id="photoServerStatusBanner" class="text-start mb-3 d-none"></div>
+
+                    {{-- Barra de herramientas de Zoom / Rotación / Contraste (solo visible si la imagen existe en el servidor) --}}
+                    <div id="photoZoomToolbar" class="d-none flex-wrap justify-content-center align-items-center gap-2 mb-2 p-2 bg-light border rounded-3">
                         <div class="btn-group btn-group-sm" role="group" aria-label="Controles de Zoom">
                             <button type="button" class="btn btn-outline-secondary" id="btnZoomOut" title="Alejar (-)">
                                 <i class="bi bi-zoom-out"></i>
@@ -847,10 +850,10 @@
                         </button>
                     </div>
 
-                    {{-- Visor interactivo con soporte de Rueda de Mouse, Arrastrar (Pan) y Doble Clic --}}
+                    {{-- Visor interactivo (solo visible cuando el archivo existe en el servidor) --}}
                     <div id="photoViewerViewport"
-                         class="position-relative overflow-hidden rounded-3 border bg-dark d-flex align-items-center justify-content-center mb-2"
-                         style="height: 54vh; cursor: grab; user-select: none; touch-action: none;">
+                         class="position-relative overflow-hidden rounded-3 border bg-dark d-none align-items-center justify-content-center mb-3"
+                         style="height: 46vh; cursor: grab; user-select: none; touch-action: none;">
                         <img id="modalPhoto"
                              src=""
                              alt="Foto de la medición"
@@ -858,54 +861,102 @@
                              style="max-height: 100%; max-width: 100%; object-fit: contain; transform-origin: center center; transition: transform 0.08s ease-out; will-change: transform;">
                         <div class="position-absolute bottom-0 start-50 translate-middle-x mb-2 px-2 py-1 rounded bg-dark bg-opacity-75 text-white-50"
                              style="font-size: 0.7rem; pointer-events: none;">
-                            💡 Usa la rueda del mouse o el control superior para hacer zoom · Arrastra para mover · Doble clic para acercar (2.5x)
+                            💡 Rueda del mouse para zoom · Arrastra para mover · Doble clic para acercar (2.5x)
                         </div>
                     </div>
 
-                    <div id="photoUploadContainer" class="mt-3 p-3 bg-light rounded text-start">
-                        <div class="mb-3 pb-3 border-bottom">
-                            <label class="form-label fw-bold mb-1">
-                                <i class="bi bi-pencil-square text-primary me-1"></i> Nombre de Foto en BD (Empatar con archivo físico)
-                            </label>
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text">/measurements/</span>
-                                <input type="text" class="form-control" id="editDbPhotoNameInput" placeholder="Ej: 100_17-06-2026.jpg">
-                                <button class="btn btn-primary" type="button" id="btnSaveDbPhotoName">
-                                    <i class="bi bi-check-lg me-1"></i> Guardar Nombre
-                                </button>
-                            </div>
-                            <div class="form-check form-switch mt-2">
-                                <input class="form-check-input" type="checkbox" id="chkRenamePhysicalFile">
-                                <label class="form-check-label small text-muted" for="chkRenamePhysicalFile">
-                                    Renombrar también el archivo físico en el servidor (si ya existe con el nombre anterior)
-                                </label>
-                            </div>
-                            <div id="dbPhotoNameResult" class="mt-2 small" style="display:none;"></div>
-                        </div>
-
-                        <label class="form-label fw-bold mb-1">
-                            <i class="bi bi-cloud-upload text-success me-1"></i> Adjuntar o Reemplazar Foto (Manual)
-                        </label>
+                    {{-- Dos caminos claros y separados para vincular o corregir la foto --}}
+                    <div id="photoUploadContainer" class="p-3 bg-light border rounded-3 text-start">
                         <input type="hidden" id="uploadPhotoMeasurementsId" value="">
-                        <div class="input-group">
-                            <input type="file" class="form-control" id="newPhotoInput" accept="image/*">
-                            <button class="btn btn-success" type="button" id="submitNewPhotoBtn"><i
-                                    class="bi bi-cloud-upload"></i> Subir</button>
+
+                        <ul class="nav nav-pills nav-fill gap-2 mb-3" id="photoActionTabs" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active btn-sm fw-semibold" id="tabUploadPhotoBtn" data-bs-toggle="pill" data-bs-target="#paneUploadPhoto" type="button" role="tab">
+                                    <i class="bi bi-cloud-upload me-1"></i> Opción 1: Subir imagen desde mi PC
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link btn-sm fw-semibold" id="tabEditDbNameBtn" data-bs-toggle="pill" data-bs-target="#paneEditDbName" type="button" role="tab">
+                                    <i class="bi bi-pencil-square me-1"></i> Opción 2: Cambiar solo el nombre en BD
+                                </button>
+                            </li>
+                        </ul>
+
+                        <div class="tab-content">
+                            {{-- OPCIÓN 1: Subir archivo físico desde la PC --}}
+                            <div class="tab-pane fade show active" id="paneUploadPhoto" role="tabpanel">
+                                <p class="small text-muted mb-2">
+                                    Elegí la imagen desde tu computadora. La medición <strong>nunca se borra ni pierde sus datos</strong>; solo se sube y asocia la foto.
+                                </p>
+                                <div class="input-group input-group-sm mb-2">
+                                    <input type="file" class="form-control" id="newPhotoInput" accept="image/*">
+                                    <button class="btn btn-success fw-semibold px-3" type="button" id="submitNewPhotoBtn">
+                                        <i class="bi bi-cloud-upload me-1"></i> Subir y Vincular
+                                    </button>
+                                </div>
+
+                                {{-- Vista previa local antes de subir --}}
+                                <div id="localUploadPreviewBox" class="d-none p-2 mb-2 bg-white border rounded-3 d-flex align-items-center gap-3">
+                                    <img id="localUploadPreviewImg" src="" alt="Vista previa" class="rounded border" style="width: 72px; height: 72px; object-fit: cover;">
+                                    <div class="small flex-grow-1">
+                                        <div class="fw-bold text-dark" id="localUploadPreviewName">—</div>
+                                        <div class="text-muted" id="localUploadPreviewMeta">Lista para subir al servidor</div>
+                                    </div>
+                                </div>
+
+                                {{-- Cómo guardar el nombre del archivo subido --}}
+                                <div id="uploadNamingModeBox" class="p-2 bg-white border rounded-3 small">
+                                    <div class="fw-semibold text-dark mb-1">¿Con qué nombre guardar la imagen en el servidor?</div>
+                                    <div class="form-check mb-1" id="radioKeepDbNameWrap">
+                                        <input class="form-check-input" type="radio" name="manualUploadNamingMode" id="radioManualKeepDbName" value="keep_db_name" checked>
+                                        <label class="form-check-label" for="radioManualKeepDbName">
+                                            <strong>Usar el nombre que ya espera la BD</strong> (<code id="radioKeepDbNameCode">—</code>)
+                                            <span class="text-muted d-block" style="font-size: 0.74rem;">Renombra el archivo al subirlo para empatar con la BD sin modificar la tabla.</span>
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio" name="manualUploadNamingMode" id="radioManualKeepUploadedName" value="keep_uploaded_name">
+                                        <label class="form-check-label" for="radioManualKeepUploadedName">
+                                            <strong>Conservar el nombre real del archivo que subo</strong>
+                                            <span class="text-muted d-block" style="font-size: 0.74rem;">Sube la foto con su propio nombre y actualiza el campo foto en la BD.</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div id="uploadResult" class="mt-2 small" style="display:none;"></div>
+                            </div>
+
+                            {{-- OPCIÓN 2: Cambiar solo el nombre en la BD (para empatar con archivo existente en servidor) --}}
+                            <div class="tab-pane fade" id="paneEditDbName" role="tabpanel">
+                                <p class="small text-muted mb-2">
+                                    Usá esta opción si la foto <strong>ya existe en el servidor</strong> con otro nombre y querés que esta medición apunte a ella. Podés verificar antes si el archivo está almacenado y ver su vista previa.
+                                </p>
+                                <div class="input-group input-group-sm mb-2">
+                                    <span class="input-group-text">/measurements/</span>
+                                    <input type="text" class="form-control" id="editDbPhotoNameInput" placeholder="Ej: 52_22-01-2026.png">
+                                    <button class="btn btn-outline-secondary" type="button" id="btnCheckServerPhotoName" title="Comprobar si este archivo existe actualmente en el servidor">
+                                        <i class="bi bi-search me-1"></i> Verificar en servidor
+                                    </button>
+                                    <button class="btn btn-primary fw-semibold" type="button" id="btnSaveDbPhotoName">
+                                        <i class="bi bi-check-lg me-1"></i> Guardar en BD
+                                    </button>
+                                </div>
+
+                                {{-- Resultado y vista previa real del archivo en el servidor --}}
+                                <div id="serverNameCheckPreview" class="d-none mb-2"></div>
+
+                                <div class="form-check form-switch mt-2 d-none" id="renamePhysicalSwitchWrap">
+                                    <input class="form-check-input" type="checkbox" id="chkRenamePhysicalFile">
+                                    <label class="form-check-label small text-muted" for="chkRenamePhysicalFile">
+                                        Renombrar también el archivo físico anterior en el servidor al nuevo nombre
+                                    </label>
+                                </div>
+                                <div id="dbPhotoNameResult" class="mt-2 small" style="display:none;"></div>
+                            </div>
                         </div>
-                        <div class="form-check form-switch mt-2">
-                            <input class="form-check-input" type="checkbox" id="chkKeepDbNameOnUpload" checked>
-                            <label class="form-check-label small text-muted" for="chkKeepDbNameOnUpload">
-                                Renombrar el archivo físico subido para que coincida con el nombre guardado en la BD (si ya tiene uno)
-                            </label>
-                        </div>
-                        <div id="uploadResult" class="mt-2 text-center" style="display:none;"></div>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                    <a id="downloadPhoto" href="" class="btn btn-primary" download>
-                        <i class="bi bi-download"></i> Descargar Foto
-                    </a>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
                 </div>
             </div>
         </div>
@@ -2294,10 +2345,13 @@
                                                                                                 <td class="${consumptionClass}">${consumptionCellHtml}</td>
                                                                                                 <td>${statusBadge}</td>
                                                                                                 <td>
-                                                                                                    ${photoPath ?
-                            `<button class="btn btn-sm btn-info viewPhotoBtn" data-photo-path="${photoPath}" data-measurement-id="${measurement.id}">
-                                                                                                            <i class="bi bi-image me-1"></i> Ver
+                                                                                                    ${photoPath ? (measurement.photo_exists === false ?
+                            `<button class="btn btn-sm btn-outline-warning text-dark viewPhotoBtn" data-photo-path="${escapeHtml(photoPath)}" data-photo-exists="0" data-measurement-id="${measurement.id}" title="La BD tiene asignado ${escapeHtml(photoPath)} pero el archivo no existe en el servidor">
+                                                                                                            <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i> Falta foto
                                                                                                         </button>` :
+                            `<button class="btn btn-sm btn-info viewPhotoBtn" data-photo-path="${escapeHtml(photoPath)}" data-photo-exists="1" data-measurement-id="${measurement.id}">
+                                                                                                            <i class="bi bi-image me-1"></i> Ver
+                                                                                                        </button>`) :
                             `<button class="btn btn-sm btn-outline-secondary editPhotoBtn" data-measurement-id="${measurement.id}">
                                                 <i class="bi bi-camera"></i> Subir
                                             </button>`}
@@ -2388,44 +2442,17 @@
                     $('#sensorMetadataModal').modal('show');
                 });
 
-                // Asignar eventos
+                // Asignar eventos de foto usando el visor unificado con verificación real de existencia
                 $('.viewPhotoBtn').click(function () {
                     const photoPath = $(this).data('photo-path');
                     const mId = $(this).data('measurement-id');
-                    const baseName = photoPath ? String(photoPath).replace(/\\/g, '/').split('/').pop() : '';
-                    $('#modalPhoto').attr('src', photoPath).show();
-                    $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
-                    $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
-                    if (typeof resetPhotoZoomState === 'function') {
-                        resetPhotoZoomState();
-                    }
-                    $('#downloadPhoto').attr('href', photoPath).show();
-                    $('#uploadPhotoMeasurementsId').val(mId);
-                    $('#editDbPhotoNameInput').val(baseName);
-                    $('#chkRenamePhysicalFile').prop('checked', false);
-                    $('#chkKeepDbNameOnUpload').prop('checked', true);
-                    $('#dbPhotoNameResult').hide().empty();
-                    $('#photoModalLabel').text('Ver/Reemplazar Foto');
-                    $('#photoUploadContainer').show();
-                    $('#uploadResult').hide();
-                    $('#photoModal').modal('show');
+                    const existsFlag = String($(this).data('photo-exists')) !== '0';
+                    openMeasurementPhotoModal(mId, photoPath, existsFlag, true);
                 });
 
                 $('.editPhotoBtn').click(function () {
                     const mId = $(this).data('measurement-id');
-                    $('#modalPhoto').hide();
-                    $('#photoZoomToolbar').removeClass('d-flex').addClass('d-none');
-                    $('#photoViewerViewport').removeClass('d-flex').addClass('d-none');
-                    $('#downloadPhoto').hide();
-                    $('#uploadPhotoMeasurementsId').val(mId);
-                    $('#editDbPhotoNameInput').val('');
-                    $('#chkRenamePhysicalFile').prop('checked', false);
-                    $('#chkKeepDbNameOnUpload').prop('checked', false);
-                    $('#dbPhotoNameResult').hide().empty();
-                    $('#photoModalLabel').text('Subir o Vincular Foto Manual');
-                    $('#photoUploadContainer').show();
-                    $('#uploadResult').hide();
-                    $('#photoModal').modal('show');
+                    openMeasurementPhotoModal(mId, '', false, true);
                 });
 
                 $('.deleteMeasurementBtn').click(function () {
@@ -2844,11 +2871,214 @@
                 });
             }
 
+            // =========================================================
+            // 📷 VISOR Y GESTOR CLARO DE FOTO DE MEDICIÓN
+            // =========================================================
+            let currentModalPhotoExists = false;
+
+            function renderPhotoModalServerState(mId, photoPath, exists) {
+                currentModalPhotoExists = !!exists;
+                const cleanPath = (photoPath || '').trim();
+                const baseName = cleanPath ? cleanPath.replace(/\\/g, '/').split('/').pop() : '';
+                const hasDbName = baseName !== '' && !['sin foto', 'sin_foto', 'expirada'].includes(baseName.toLowerCase());
+
+                if (hasDbName && exists) {
+                    const cacheBusted = cleanPath + (cleanPath.includes('?') ? '&' : '?') + 't=' + Date.now();
+                    $('#photoServerStatusBanner')
+                        .removeClass('d-none')
+                        .html(`
+                            <div class="alert alert-success border-success-subtle py-2 px-3 small mb-0 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                <div>
+                                    <i class="bi bi-check-circle-fill text-success me-1"></i>
+                                    <strong>Foto almacenada en el servidor:</strong> <code>${escapeHtml(cleanPath)}</code>
+                                </div>
+                                <span class="badge bg-success">Archivo verificado</span>
+                            </div>
+                        `);
+                    $('#modalPhoto').attr('src', cacheBusted).show();
+                    $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
+                    $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
+                    if (typeof resetPhotoZoomState === 'function') {
+                        resetPhotoZoomState();
+                    }
+                    $('#renamePhysicalSwitchWrap').removeClass('d-none');
+                } else if (hasDbName && !exists) {
+                    $('#photoServerStatusBanner')
+                        .removeClass('d-none')
+                        .html(`
+                            <div class="alert alert-warning border-warning py-2 px-3 small mb-0">
+                                <div class="fw-bold text-dark mb-1">
+                                    <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i> Archivo NO encontrado en el servidor
+                                </div>
+                                <div>
+                                    La medición <strong>#${escapeHtml(String(mId))}</strong> tiene registrado el nombre <code>${escapeHtml(baseName)}</code> en la base de datos, pero <strong>todavía no existe ninguna imagen</strong> con ese nombre en <code>/measurements/</code>.
+                                </div>
+                                <div class="text-muted mt-1">
+                                    Elegí abajo si querés <strong>subir la foto desde tu PC</strong> (Opción 1) o <strong>apuntar la BD a un archivo que ya esté en el servidor</strong> (Opción 2).
+                                </div>
+                            </div>
+                        `);
+                    $('#modalPhoto').attr('src', '').hide();
+                    $('#photoZoomToolbar').removeClass('d-flex').addClass('d-none');
+                    $('#photoViewerViewport').removeClass('d-flex').addClass('d-none');
+                    $('#renamePhysicalSwitchWrap').addClass('d-none');
+                } else {
+                    $('#photoServerStatusBanner')
+                        .removeClass('d-none')
+                        .html(`
+                            <div class="alert alert-secondary border py-2 px-3 small mb-0">
+                                <i class="bi bi-camera me-1"></i>
+                                La medición <strong>#${escapeHtml(String(mId))}</strong> aún no tiene ninguna foto asociada.
+                            </div>
+                        `);
+                    $('#modalPhoto').attr('src', '').hide();
+                    $('#photoZoomToolbar').removeClass('d-flex').addClass('d-none');
+                    $('#photoViewerViewport').removeClass('d-flex').addClass('d-none');
+                    $('#renamePhysicalSwitchWrap').addClass('d-none');
+                }
+
+                // Ajustar opciones de nombrado al subir desde PC
+                if (hasDbName) {
+                    $('#radioKeepDbNameWrap').removeClass('d-none');
+                    $('#radioKeepDbNameCode').text(baseName);
+                    $('#radioManualKeepDbName').prop('checked', true);
+                } else {
+                    $('#radioKeepDbNameWrap').addClass('d-none');
+                    $('#radioManualKeepUploadedName').prop('checked', true);
+                }
+            }
+
+            function openMeasurementPhotoModal(mId, photoPath, photoExists, showManageControls = true) {
+                const cleanPath = (photoPath || '').trim();
+                const baseName = cleanPath ? cleanPath.replace(/\\/g, '/').split('/').pop() : '';
+                const hasDbName = baseName !== '' && !['sin foto', 'sin_foto', 'expirada'].includes(baseName.toLowerCase());
+
+                $('#uploadPhotoMeasurementsId').val(mId);
+                $('#editDbPhotoNameInput').val(hasDbName ? baseName : '');
+                $('#newPhotoInput').val('');
+                $('#localUploadPreviewBox').addClass('d-none');
+                $('#localUploadPreviewImg').attr('src', '');
+                $('#serverNameCheckPreview').addClass('d-none').empty();
+                $('#chkRenamePhysicalFile').prop('checked', false);
+                $('#dbPhotoNameResult').hide().empty();
+                $('#uploadResult').hide().empty();
+
+                $('#photoModalLabel').text(`Evidencia Fotográfica — Medición #${mId}`);
+                renderPhotoModalServerState(mId, cleanPath, photoExists);
+
+                if (showManageControls) {
+                    $('#photoUploadContainer').show();
+                    // Activar siempre Opción 1 (Subir desde PC) al abrir
+                    const tab1 = document.getElementById('tabUploadPhotoBtn');
+                    if (tab1 && window.bootstrap && bootstrap.Tab) {
+                        bootstrap.Tab.getOrCreateInstance(tab1).show();
+                    }
+                } else {
+                    $('#photoUploadContainer').hide();
+                }
+
+                $('#photoModal').modal('show');
+            }
+
+            // Si el navegador detecta que la imagen no existe al cargarla, nunca mostrar ícono roto
+            $('#modalPhoto').on('error', function () {
+                const src = $(this).attr('src');
+                if (!src) return;
+                const mId = $('#uploadPhotoMeasurementsId').val();
+                const cleanPath = src.split('?')[0];
+                renderPhotoModalServerState(mId, cleanPath, false);
+            });
+
+            // Vista previa local inmediata al elegir una foto de la PC
+            $('#newPhotoInput').on('change', function () {
+                const file = this.files && this.files[0] ? this.files[0] : null;
+                if (!file) {
+                    $('#localUploadPreviewBox').addClass('d-none');
+                    $('#localUploadPreviewImg').attr('src', '');
+                    return;
+                }
+                const sizeKb = (file.size / 1024).toFixed(1);
+                $('#localUploadPreviewName').text(file.name);
+                $('#localUploadPreviewMeta').text(`Archivo local (${sizeKb} KB) · Lista para subir y vincular`);
+
+                const reader = new FileReader();
+                reader.onload = function (ev) {
+                    $('#localUploadPreviewImg').attr('src', ev.target.result);
+                    $('#localUploadPreviewBox').removeClass('d-none');
+                };
+                reader.readAsDataURL(file);
+            });
+
+            // Verificar en tiempo real si el nombre de archivo existe en el servidor (con vista previa real)
+            function checkServerPhotoNamePreview() {
+                const rawName = ($('#editDbPhotoNameInput').val() || '').trim();
+                if (!rawName) {
+                    $('#serverNameCheckPreview')
+                        .removeClass('d-none')
+                        .html('<div class="alert alert-secondary py-2 px-2 small mb-0">Escribí un nombre de archivo (ej: <code>52_22-01-2026.png</code>) para comprobar si ya existe en el servidor.</div>');
+                    return;
+                }
+
+                $('#serverNameCheckPreview')
+                    .removeClass('d-none')
+                    .html('<div class="small text-muted py-1"><span class="spinner-border spinner-border-sm me-1"></span> Verificando en el servidor...</div>');
+
+                $.ajax({
+                    url: '/api/measurements/check-photo-file',
+                    type: 'GET',
+                    data: { filename: rawName },
+                    headers: {
+                        'Authorization': 'Bearer ' + localStorage.getItem('token'),
+                        'Accept': 'application/json'
+                    },
+                    success: function (res) {
+                        if (res && res.exists && res.url) {
+                            $('#editDbPhotoNameInput').val(res.filename);
+                            $('#serverNameCheckPreview').html(`
+                                <div class="p-2 bg-white border border-success rounded-3 d-flex align-items-center gap-3">
+                                    <img src="${escapeHtml(res.url)}?t=${Date.now()}" alt="Preview servidor" class="rounded border" style="width: 72px; height: 72px; object-fit: cover;">
+                                    <div class="small">
+                                        <div class="fw-bold text-success"><i class="bi bi-check-circle-fill me-1"></i> Archivo encontrado en el servidor</div>
+                                        <div><code>${escapeHtml(res.url)}</code> (${res.size_kb} KB)</div>
+                                        <div class="text-muted">Confirmá con la miniatura y presioná <strong>Guardar en BD</strong> para empatar esta medición.</div>
+                                    </div>
+                                </div>
+                            `);
+                        } else {
+                            $('#serverNameCheckPreview').html(`
+                                <div class="alert alert-warning py-2 px-3 small mb-0">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                    <strong>No se encontró</strong> <code>${escapeHtml(rawName)}</code> en la carpeta <code>/measurements/</code> del servidor.
+                                    Si la foto está en tu computadora, usá la <strong>Opción 1 (Subir imagen desde mi PC)</strong>.
+                                </div>
+                            `);
+                        }
+                    },
+                    error: function () {
+                        $('#serverNameCheckPreview').html('<div class="alert alert-danger py-1 px-2 small mb-0">No se pudo verificar el archivo en el servidor.</div>');
+                    }
+                });
+            }
+
+            $('#btnCheckServerPhotoName').click(function () {
+                checkServerPhotoNamePreview();
+            });
+
+            function buildFilterHiddenNoticeIfApplicable(mId) {
+                const activePhotoFilter = $('#photoFilter').val();
+                const activeIdentFilter = ($('#identifierFilter').val() || '').trim();
+                const activeCustomField = $('#customFieldSelect').val() || '';
+                if (activePhotoFilter === 'without_photo' || activeIdentFilter !== '' || activeCustomField === 'col:foto') {
+                    return `<div class="mt-1 text-muted" style="font-size: 0.76rem;"><i class="bi bi-info-circle me-1"></i>Nota: la medición <strong>#${escapeHtml(String(mId))}</strong> sigue intacta en la BD (si deja de verse en el listado actual es solo porque tenés un filtro activo de foto o búsqueda).</div>`;
+                }
+                return '';
+            }
+
             // Guardar nombre de archivo de foto editado manualmente en BD (+ renombrado físico opcional)
             $('#btnSaveDbPhotoName').click(function () {
                 const measurementId = $('#uploadPhotoMeasurementsId').val();
                 const newName = ($('#editDbPhotoNameInput').val() || '').trim();
-                const renamePhysical = $('#chkRenamePhysicalFile').is(':checked') ? 1 : 0;
+                const renamePhysical = ($('#renamePhysicalSwitchWrap').is(':visible') && $('#chkRenamePhysicalFile').is(':checked')) ? 1 : 0;
 
                 if (!measurementId) return;
 
@@ -2872,20 +3102,17 @@
                     success: function (response) {
                         if (response.success) {
                             const updatedFoto = response.data?.data?.foto || 'Sin Foto';
+                            const exists = !!response.physical_file_exists && updatedFoto !== 'Sin Foto';
+                            renderPhotoModalServerState(measurementId, updatedFoto !== 'Sin Foto' ? updatedFoto : '', exists);
                             const existsBadge = updatedFoto === 'Sin Foto'
                                 ? '<span class="badge bg-secondary">Sin foto asignada</span>'
-                                : (response.physical_file_exists
-                                    ? '<span class="badge bg-success">Archivo físico encontrado en servidor</span>'
+                                : (exists
+                                    ? '<span class="badge bg-success">Archivo físico encontrado y vinculado</span>'
                                     : '<span class="badge bg-warning text-dark">Guardado en BD (falta subir archivo físico con ese nombre)</span>');
+                            const filterNote = buildFilterHiddenNoticeIfApplicable(measurementId);
                             $('#dbPhotoNameResult')
-                                .html(`<div class="alert alert-success py-1 px-2 mb-0">✅ ${escapeHtml(response.message)}<br>${existsBadge}</div>`)
+                                .html(`<div class="alert alert-success py-2 px-3 mb-0">✅ ${escapeHtml(response.message)} ${existsBadge}${filterNote}</div>`)
                                 .show();
-                            if (response.physical_file_exists && updatedFoto !== 'Sin Foto') {
-                                $('#modalPhoto').attr('src', updatedFoto + '?t=' + Date.now()).show();
-                                $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
-                                $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
-                                $('#downloadPhoto').attr('href', updatedFoto).show();
-                            }
                             loadMeasurements();
                         } else {
                             $('#dbPhotoNameResult').html(`<div class="alert alert-danger py-1 px-2 mb-0">❌ ${escapeHtml(response.message || 'Error')}</div>`).show();
@@ -2901,22 +3128,21 @@
                 });
             });
 
-            // Lógica para subir foto manual
+            // Lógica para subir foto manual desde PC
             $('#submitNewPhotoBtn').click(function () {
                 const measurementId = $('#uploadPhotoMeasurementsId').val();
                 const fileInput = $('#newPhotoInput')[0];
 
                 if (!fileInput.files || fileInput.files.length === 0) {
-                    $('#uploadResult').html('<div class="alert alert-warning py-1 mt-2">Por favor, selecciona una foto primero.</div>').show();
+                    $('#uploadResult').html('<div class="alert alert-warning py-2 px-3 mb-0">Por favor, seleccioná una imagen de tu PC primero.</div>').show();
                     return;
                 }
 
                 const file = fileInput.files[0];
+                const namingMode = $('input[name="manualUploadNamingMode"]:checked').val() || 'keep_uploaded_name';
                 const formData = new FormData();
                 formData.append('foto', file);
-                if ($('#chkKeepDbNameOnUpload').is(':checked')) {
-                    formData.append('naming_mode', 'keep_db_name');
-                }
+                formData.append('naming_mode', namingMode);
 
                 const btnText = $(this).html();
                 $(this).html('<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Subiendo...').prop('disabled', true);
@@ -2933,17 +3159,24 @@
                     },
                     success: function (response) {
                         if (response.success) {
-                            $('#uploadResult').html('<div class="alert alert-success py-1 mt-2">✅ Foto actualizada. Recargando...</div>').show();
-                            setTimeout(() => {
-                                $('#photoModal').modal('hide');
-                                loadMeasurements(); // Refrescar la tabla
-                            }, 1000);
+                            const finalPath = response.photo_path || '';
+                            const finalFile = response.filename || '';
+                            $('#editDbPhotoNameInput').val(finalFile);
+                            $('#newPhotoInput').val('');
+                            $('#localUploadPreviewBox').addClass('d-none');
+                            renderPhotoModalServerState(measurementId, finalPath, true);
+                            const filterNote = buildFilterHiddenNoticeIfApplicable(measurementId);
+                            $('#uploadResult')
+                                .html(`<div class="alert alert-success py-2 px-3 mb-0">✅ ${escapeHtml(response.message || 'Foto guardada y vinculada.')}${filterNote}</div>`)
+                                .show();
+                            loadMeasurements();
                         } else {
-                            $('#uploadResult').html(`<div class="alert alert-danger py-1 mt-2">❌ Error: ${response.message}</div>`).show();
+                            $('#uploadResult').html(`<div class="alert alert-danger py-2 px-3 mb-0">❌ Error: ${escapeHtml(response.message || 'No se pudo subir')}</div>`).show();
                         }
                     },
                     error: function (xhr) {
-                        $('#uploadResult').html(`<div class="alert alert-danger py-1 mt-2">❌ Ocurrió un error. Verifica el formato/tamaño.</div>`).show();
+                        const msg = xhr.responseJSON?.message || 'Ocurrió un error al subir la imagen. Verificá el formato y tamaño.';
+                        $('#uploadResult').html(`<div class="alert alert-danger py-2 px-3 mb-0">❌ ${escapeHtml(msg)}</div>`).show();
                     },
                     complete: function () {
                         $('#submitNewPhotoBtn').html(btnText).prop('disabled', false);
@@ -3631,19 +3864,7 @@
                 const photoPath = $(this).data('photo-path');
                 const mId = $(this).data('id');
                 if (!photoPath) return;
-
-                $('#modalPhoto').attr('src', photoPath).show();
-                $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
-                $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
-                if (typeof resetPhotoZoomState === 'function') {
-                    resetPhotoZoomState();
-                }
-                $('#downloadPhoto').attr('href', photoPath).show();
-                $('#uploadPhotoMeasurementsId').val(mId);
-                $('#photoModalLabel').text(`Foto de Medición #${mId}`);
-                $('#photoUploadContainer').hide();
-                $('#uploadResult').hide();
-                $('#photoModal').modal('show');
+                openMeasurementPhotoModal(mId, photoPath, true, false);
             });
 
             // Inspeccionar foto desde el modal de edición rápida
@@ -3651,19 +3872,7 @@
                 const photoPath = $('#btnQuickEditOpenPhoto').data('photo-path');
                 const mId = $('#btnQuickEditOpenPhoto').data('id');
                 if (!photoPath) return;
-
-                $('#modalPhoto').attr('src', photoPath).show();
-                $('#photoZoomToolbar').removeClass('d-none').addClass('d-flex');
-                $('#photoViewerViewport').removeClass('d-none').addClass('d-flex');
-                if (typeof resetPhotoZoomState === 'function') {
-                    resetPhotoZoomState();
-                }
-                $('#downloadPhoto').attr('href', photoPath).show();
-                $('#uploadPhotoMeasurementsId').val(mId);
-                $('#photoModalLabel').text(`Evidencia Fotográfica - Medición #${mId}`);
-                $('#photoUploadContainer').hide();
-                $('#uploadResult').hide();
-                $('#photoModal').modal('show');
+                openMeasurementPhotoModal(mId, photoPath, true, false);
             });
 
             $(document).on('click', '.btn-quick-edit', function () {
